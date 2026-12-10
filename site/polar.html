@@ -281,8 +281,8 @@ h1 { word-break: break-word; }
     <!-- WEBCAM -->
     <div id="diag"></div>
     <div id="webcam-wrapper">
-        <video id="webcam" autoplay playsinline style="display:none;"></video>
-        <canvas id="webcam-preview"></canvas>
+        <video id="webcam" autoplay muted playsinline webkit-playsinline style="display:block;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);"></video>
+        <canvas id="webcam-preview" style="display:none"></canvas>
     </div>
 
     <div id="music-controls" hidden style="position:fixed;right:12px;bottom:100px;z-index:210;max-width:min(220px,60vw);padding:6px 9px;background:rgba(8,14,25,.72);border:1px solid rgba(255,255,255,.2);border-radius:10px;color:#dbe8f8;font:12px/1.5 system-ui,sans-serif">
@@ -740,7 +740,8 @@ h1 { word-break: break-word; }
             PERF.start();
             clock.start();
             requestAnimationFrame(animate);
-            if (video) startPredict();
+            if (video) { ensureCameraPlaying(); startPredict(); }
+            else if (!isCameraReady && !new URLSearchParams(location.search).has('demo')) { DIAG.retry = true; updateDiag(); }
         };
         window.activateInteraction = function () {
             window.resumeTreeScene();
@@ -1719,7 +1720,7 @@ h1 { word-break: break-word; }
         }
 
         // ---------- 手势诊断面板 ----------
-        const DIAG = { hand: false, ext: 0, pinch: '—', model: '未启动', err: '', frames: 0, retry: false };
+        const DIAG = { hand: false, ext: 0, pinch: '—', model: '未启动', err: '', frames: 0, retry: false, detections: 0 };
         window.__diag = DIAG;
         let diagVisible = true;
         function updateDiag() {
@@ -1729,10 +1730,12 @@ h1 { word-break: break-word; }
             el.style.display = 'block';
             retryHand.hidden = !DIAG.retry;
             retryHand.style.display = DIAG.retry ? 'block' : 'none';
-            retryHand.textContent = handRetryReload ? '重新进入（CPU 模式）' : '重试手势识别';
+            retryHand.textContent = handRetryReload ? '重新进入（CPU 模式）' : (!globalStream || !globalStream.getVideoTracks().some(t => t.readyState === 'live') ? '重新连接摄像头' : '重试手势识别');
             diagText.textContent =
                 '摄像头　　' + (isCameraReady ? '已连接' : '未授权 / 不可用') + '\n' +
                 '识别模型　' + DIAG.model + '\n' +
+                '视频帧　　' + (video && video.readyState >= 2 && !video.paused ? video.videoWidth + '×' + video.videoHeight : '等待画面') + '\n' +
+                '推理次数　' + DIAG.detections + '\n' +
                 '检测到手　' + (DIAG.hand ? '是' : '否') + '\n' +
                 '伸直手指　' + DIAG.ext + ' 根\n' +
                 '捏合比　　' + DIAG.pinch + '\n' +
@@ -1766,20 +1769,44 @@ h1 { word-break: break-word; }
         retryHand.style.cssText = 'display:block;pointer-events:auto;margin-top:6px;padding:5px 9px;border:1px solid #8297ad;border-radius:5px;background:#18283d;color:#fff;font:inherit;cursor:pointer;';
         retryHand.style.display = 'none';
         ['mousedown', 'touchstart'].forEach(type => retryHand.addEventListener(type, event => event.stopPropagation()));
-        retryHand.addEventListener('click', event => {
+        retryHand.addEventListener('click', async event => {
             event.stopPropagation();
-            if (handInitBusy || !globalStream) return;
+            if (handInitBusy) return;
             if (handRetryReload) {
                 const url = new URL(location.href);
                 url.searchParams.set('hand', 'cpu');
                 location.replace(url.href);
                 return;
             }
-            window.initMediaPipeModule(globalStream);
+            try {
+                if (!globalStream || !globalStream.getVideoTracks().some(t => t.readyState === 'live')) {
+                    globalStream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:480},height:{ideal:360},facingMode:'user'}});
+                    isCameraReady = true;
+                    document.getElementById('webcam-wrapper').style.opacity = 0.5;
+                }
+                if (handLandmarker) {
+                    video.srcObject = globalStream;
+                    await ensureCameraPlaying();
+                    lastVideoTime = -1;
+                    lastDetectAt = 0;
+                    DIAG.retry = false;
+                    DIAG.err = '';
+                    startPredict();
+                } else await window.initMediaPipeModule(globalStream);
+            } catch (error) { DIAG.err = String(error.message || error); DIAG.retry = true; }
+            updateDiag();
         });
         const diagPanel = document.getElementById('diag');
         diagPanel.append(diagText, retryHand);
 
+        async function ensureCameraPlaying() {
+            if (!video || !video.srcObject) return;
+            try { await video.play(); }
+            catch (error) { DIAG.err = '摄像头播放失败：' + String(error.message || error); DIAG.retry = true; updateDiag(); }
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && sceneActive && video) { lastVideoTime = -1; lastDetectAt = 0; ensureCameraPlaying(); startPredict(); }
+        });
         window.prepareHandAssets = prepareHandAssets;
         window.initMediaPipeModule = async function (existingStream) {
             if (handInitBusy || handLandmarker) return;
@@ -1797,7 +1824,7 @@ h1 { word-break: break-word; }
                 if (video.srcObject !== existingStream) {
                     video.srcObject = existingStream;
                     video.muted = true;
-                    video.play().catch(function () {});
+                    ensureCameraPlaying();
                 }
                 startPredict();
                 const result = await createHandTracker(message => {
@@ -1806,6 +1833,10 @@ h1 { word-break: break-word; }
                 });
                 handLandmarker = result.tracker;
                 DIAG.model = result.delegate + ' 就绪';
+                lastVideoTime = -1;
+                lastDetectAt = 0;
+                ensureCameraPlaying();
+                startPredict();
             } catch (error) {
                 handRetryReload = !!error.reload;
                 DIAG.model = '加载失败（可触屏操作）';
@@ -1831,7 +1862,7 @@ h1 { word-break: break-word; }
         let lastDetectAt = 0;
 
         function startPredict() {
-            if (!sceneActive || predictRunning) return;
+            if (!sceneActive || !video || predictRunning) return;
             predictRunning = true;
             predictWebcam();
         }
@@ -1854,13 +1885,13 @@ h1 { word-break: break-word; }
             if (STATE.mode === 'FOCUS') return g.pinch > 0.64 ? 'SCATTER' : null;
             if (g.pinch > 0.64) focusReady = true;
             const hasPhoto = particleSystem.some(function (p) { return p.type === 'PHOTO'; });
-            if (pinchHeld) return hasPhoto && focusReady ? 'FOCUS' : null;
+            if (pinchHeld && hasPhoto && focusReady) return 'FOCUS';
             if (g.extended >= 4) return 'SCATTER';
             if (g.extended <= 1) return 'TREE';
             return null;
         }
 
-        let lastDiagAt = 0;
+        let lastDiagAt = 0, lastInferenceAt = 0, inferenceErrors = 0, lastPlayAttempt = 0;
         async function predictWebcam() {
             try {
                 // 页面切到后台时不做识别，省电也省算力
@@ -1870,6 +1901,8 @@ h1 { word-break: break-word; }
                 // 按画质档位限频：低档位下识别频率跟着降，不再每帧都跑模型
                 const hz = (window.__QUALITY__ && SPEC_OF(window.__QUALITY__.tier).detectHz) || 20;
                 const minGap = 1000 / hz;
+                if (video && video.srcObject && video.paused && now - lastPlayAttempt > 1500) { lastPlayAttempt = now; ensureCameraPlaying(); }
+                if (handLandmarker && lastInferenceAt && now - lastInferenceAt > 2500 && !DIAG.retry) { DIAG.hand = false; STATE.hand.detected = false; DIAG.err = '摄像头画面未更新，请重试手势识别'; DIAG.retry = true; }
 
                 if (video && video.readyState >= 2 && video.currentTime !== lastVideoTime
                     && (now - lastDetectAt) >= minGap) {
@@ -1877,11 +1910,15 @@ h1 { word-break: break-word; }
                     lastDetectAt = now;
                     if (handLandmarker) {
                         const result = handLandmarker.detectForVideo(video, now);
+                        DIAG.detections++;
+                        lastInferenceAt = now;
+                        inferenceErrors = 0;
+                        DIAG.err = ''; DIAG.retry = false;
                         const hits = (result && result.landmarks) ? result.landmarks : [];
                         if (hits.length > 0) {
                             const lm = hits[0];
                             const g = classifyGesture(lm);
-                            if (now - lastHandAt > 350) { smoothPinch = null; pinchHeld = false; candAction = null; candSince = 0; }
+                            if (now - lastHandAt > 1200) { smoothPinch = null; pinchHeld = false; candAction = null; candSince = 0; }
                             lastHandAt = now;
                             smoothPinch = smoothPinch === null ? g.pinch : smoothPinch * 0.45 + g.pinch * 0.55;
                             g.pinch = smoothPinch;
@@ -1925,6 +1962,7 @@ h1 { word-break: break-word; }
                 }
             } catch (err) {
                 DIAG.err = String((err && err.message) ? err.message : err);
+                if (++inferenceErrors >= 3) DIAG.retry = true;
             } finally {
                 if (!document.hidden) {
                     DIAG.frames++;
