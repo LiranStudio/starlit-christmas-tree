@@ -311,8 +311,14 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
-                <h3>跨浏览器摄像头启动优化</h3>
+                <h3>手机流畅度与烟花负载优化</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>按画质与设备限制烟花粒子、烟雾、拖尾和触发频率；空闲时停止烟花画布绘制。</li><li>按实际推理耗时动态限频，改善渲染与手势之间的主线程争用；新增推理耗时、绘制提交耗时和烟花数量诊断。</li><li>移动端自动画质从均衡开始，持续掉帧时更快降档，稳定后才升档。保留摄像头兼容性修复及星夜电影模式。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/e1c2fd9a23e2fa1d4caf87843a95ab7a588d98c4" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>跨浏览器摄像头启动优化</h3>
+                <div class="release-date">2026.12.11 · 浏览器兼容性</div>
                 <ul><li>先验证摄像头连续画面，再初始化手势模型；3D 引擎延迟至开始体验。</li><li>设置页和诊断面板提供手动启动视频入口，重新连接期间暂停 3D 绘制。</li><li>新增独立原生摄像头测试页面，用于区分浏览器采集故障与项目渲染问题。</li></ul>
                 <a class="release-source" href="./camera-test.html" target="_blank" rel="noopener noreferrer">摄像头兼容性测试</a>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/78fbf5d5ea8c6f843918776307a715ffc7a1d991" target="_blank" rel="noopener noreferrer">查看相关提交</a>
@@ -574,7 +580,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    url.searchParams.set('v', 'compat8');
+    url.searchParams.set('v', 'perf9');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
