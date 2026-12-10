@@ -2,13 +2,6 @@
 
 Audio files copied byte-for-byte from https://github.com/mayerwin/christmas-soundboard (see CREDITS.md). The source project reports trimming silence, loudness normalization and, for some sounds, shortening; no additional audio edits were made here. Third-party audio is under its individual license, not the project's Apache-2.0 license.
 
-平安夜 · 合唱版
-U.S. Army Band “Pershing’s Own” · 公共领域
-Original: https://commons.wikimedia.org/wiki/File:Silent_Night_(choral).ogg
-License: Public domain
-Source file: https://github.com/mayerwin/christmas-soundboard/blob/main/src/sounds/sfx/carols/silent-night-choir.mp3
-Git blob: eae9821b23627eefb0e86ee065951e283115ce7d
-
 We Wish You a Merry Christmas · 铃声版
 Alexander / Orange Free Sounds · CC BY 4.0
 Original: https://orangefreesounds.com/we-wish-you-a-merry-christmas-bells/
