@@ -311,8 +311,14 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
-                <h3>手机流畅度与烟花负载优化</h3>
+                <h3>星夜 · 电影光影重设计</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>重做深蓝空间、银蓝粒子、香槟金树心、地面冷暖双层光池及星尖高光；背景散景烘焙至静态贴图。</li><li>沿用现有粒子数量和三道后处理通道，降低远景亮度、限制电影模式烟花并关闭烟雾；低画质关闭额外雾光。</li><li>保留 perf9 性能控制、摄像头及手势流程；电影开关关闭后恢复标准视觉。仅星夜预设启用。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/826414b3530dc8b6910bc16e4bfab1059a3c88ef" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>手机流畅度与烟花负载优化</h3>
+                <div class="release-date">2026.12.11 · 性能优化</div>
                 <ul><li>按画质与设备限制烟花粒子、烟雾、拖尾和触发频率；空闲时停止烟花画布绘制。</li><li>按实际推理耗时动态限频，改善渲染与手势之间的主线程争用；新增推理耗时、绘制提交耗时和烟花数量诊断。</li><li>移动端自动画质从均衡开始，持续掉帧时更快降档，稳定后才升档。保留摄像头兼容性修复及星夜电影模式。</li></ul>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/e1c2fd9a23e2fa1d4caf87843a95ab7a588d98c4" target="_blank" rel="noopener noreferrer">查看相关提交</a>
             </article>
@@ -468,7 +474,7 @@ const THEMES = [
     {
         id: 'dream',
         name: '星夜',
-        sub: '冷绿 · 星光 · 可选电影光影',
+        sub: '冷绿 · 星光 · 全新电影光影',
         file: 'dream.html',
         accent: '#7fe0a6',
         glow: 'rgba(127, 224, 166, 0.20)',
@@ -580,7 +586,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    url.searchParams.set('v', 'perf9');
+    url.searchParams.set('v', file === 'dream.html' && !palette ? 'cinema10' : 'perf9');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
