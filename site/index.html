@@ -188,6 +188,23 @@
     .key { top: 8px; right: 10px; }
 }
 </style>
+<style>
+    .quality-menu { position:absolute; z-index:3; top:max(12px, env(safe-area-inset-top)); left:max(12px, env(safe-area-inset-left)); display:flex; align-items:center; gap:8px; padding:7px 10px; border:1px solid rgba(255,230,163,.19); border-radius:10px; background:#11131c; color:#d5c5a4; font:12px/1.4 system-ui,sans-serif; }
+    .quality-menu select { color:#f5e7ce; background:#11131c; border:0; font:inherit; color-scheme:dark; min-height:30px; max-width:130px; cursor:pointer; }
+    .wrap { padding-top:max(82px, 9vh); }
+    button.card { font-family:inherit; font-size:inherit; }
+    .custom-dialog { box-sizing:border-box; width:min(420px, calc(100% - 32px)); max-height:90vh; max-height:90dvh; overflow:auto; color:#e8e2d6; border:1px solid #5b5141; border-radius:18px; background:#11131b; padding:22px; text-align:center; box-shadow:0 24px 90px #0009; font-family:inherit; }
+    .custom-dialog::backdrop { background:#03050bd9; }
+    .custom-dialog h2 { margin:0 0 10px; font-size:21px; font-weight:400; letter-spacing:3px; color:#f6e3bb; }
+    .custom-dialog p { color:#aaa396; font-size:12px; line-height:1.7; margin:8px 0; }
+    .custom-preview .art { margin:0 auto 12px; width:116px; height:138px; }
+    .custom-field { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 0; border-top:1px solid #ffffff12; font-size:14px; }
+    .custom-field input { width:52px; height:36px; padding:2px; border:1px solid #ffffff26; border-radius:6px; background:transparent; cursor:pointer; }
+    .custom-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+    .custom-actions button { flex:1; min-height:44px; border:1px solid #ffffff22; border-radius:8px; background:transparent; color:#d9ccb3; cursor:pointer; font:inherit; }
+    .custom-actions .enter { background:#efd39e; color:#251d10; border-color:#efd39e; }
+    @media(max-width:640px) { .wrap { padding-top:76px; } .quality-menu { padding:4px 9px; } button.card { width:100%; } }
+</style>
 </head>
 <body>
     <script>
@@ -235,6 +252,31 @@
     })();
     </script>
 <canvas id="stars"></canvas>
+<div class="quality-menu">
+    <label for="home-quality">画面质量</label>
+    <select id="home-quality" aria-label="画面质量">
+        <option value="auto">自动 · 推荐</option>
+        <option value="ultra">超高清</option>
+        <option value="high">高清</option>
+        <option value="medium">均衡</option>
+        <option value="low">流畅</option>
+        <option value="potato">省电</option>
+    </select>
+</div>
+<dialog class="custom-dialog" id="custom-dialog" aria-labelledby="custom-title">
+    <h2 id="custom-title">自定义圣诞树</h2>
+    <p>选择你的专属配色，下面的小树会实时预览。</p>
+    <div class="custom-preview" id="custom-preview" aria-hidden="true"></div>
+    <label class="custom-field">树身粒子 <input id="custom-tree" type="color" value="#62d996"></label>
+    <label class="custom-field">灯带与装饰 <input id="custom-lights" type="color" value="#ffd08a"></label>
+    <label class="custom-field">顶部星星 <input id="custom-star" type="color" value="#fff4cf"></label>
+    <p>颜色会应用到三维圣诞树，并记住上次选择。</p>
+    <div class="custom-actions">
+        <button id="custom-cancel" type="button">返回</button>
+        <button id="custom-reset" type="button">重置</button>
+        <button id="custom-enter" class="enter" type="button">进入圣诞树</button>
+    </div>
+</dialog>
 
 <div class="wrap">
     <h1 id="page-title">Merry Christmas</h1>
@@ -258,7 +300,7 @@
     <p class="foot">
         手势：握拳聚成树 · 张手散作星尘 · 移动手掌转视角 · 捏合抓一张照片<br>
         没有摄像头会自动降级为鼠标点击 · <code>H</code> 隐藏界面 · <code>D</code> 显示诊断面板<br>
-        画面卡顿时会自动降低画质 · <code>Q</code> 手动降一档 · <code>Shift+Q</code> 升一档
+        左上角选择画面质量 · 自动模式会按设备性能调整 · <code>Q</code> 降一档 · <code>Shift+Q</code> 升一档
     </p>
 </div>
 
@@ -410,28 +452,105 @@ function themeArt(theme, seed) {
     return `<svg class="art" viewBox="0 0 116 150" aria-hidden="true">${s}</svg>`;
 }
 
-/* ---------- 渲染卡片 ---------- */
+/* ---------- 画质、配色及卡片 ---------- */
 const grid = document.getElementById('grid');
+const qualitySelect = document.getElementById('home-quality');
+const qualityOptions = ['auto','ultra','high','medium','low','potato'];
+const qualityKey = 'starlit.quality';
+const customKey = 'starlit.customPalette';
+function readPref(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
+function writePref(key, value) { try { localStorage.setItem(key, value); } catch (_) {} }
+function currentQuality() { return qualityOptions.includes(qualitySelect.value) ? qualitySelect.value : 'auto'; }
+const initialQuality = new URLSearchParams(location.search).get('q') || readPref(qualityKey);
+qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality : 'auto';
+function sceneUrl(file, palette) {
+    const url = new URL(file, location.href);
+    url.searchParams.set('q', currentQuality());
+    if (palette) {
+        url.searchParams.set('custom','1');
+        Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
+    }
+    return url.href;
+}
+const themeLinks = [];
 THEMES.forEach((t, i) => {
     const a = document.createElement('a');
     a.className = 'card';
-    a.href = t.file;
+    a.href = sceneUrl(t.file);
     a.style.setProperty('--accent', t.accent);
     a.style.setProperty('--glow', t.glow);
     a.innerHTML =
-        `<span class="key">${i + 1}</span>` +
+        '<span class="key">' + (i + 1) + '</span>' +
         themeArt(t, 1337 + i * 977) +
-        `<div class="name">${t.name}</div>` +
-        `<div class="sub2">${t.sub}</div>` +
-        `<div class="go">进入 →</div>`;
+        '<div class="name">' + t.name + '</div>' +
+        '<div class="sub2">' + t.sub + '</div>' +
+        '<div class="go">进入 →</div>';
     grid.appendChild(a);
+    themeLinks.push(a);
 });
-
-/* 数字键 1..n 直达 */
+function syncQualityLinks() {
+    themeLinks.forEach((a,i) => { a.href = sceneUrl(THEMES[i].file); });
+}
+qualitySelect.addEventListener('change', () => {
+    writePref(qualityKey, currentQuality());
+    syncQualityLinks();
+});
+const dialog = document.getElementById('custom-dialog');
+const defaults = { tree:'#62d996', lights:'#ffd08a', star:'#fff4cf' };
+const inputs = Object.fromEntries(Object.keys(defaults).map(key => [key, document.getElementById('custom-' + key)]));
+function validColor(value) { return /^#[0-9a-f]{6}$/i.test(value || ''); }
+try {
+    const saved = JSON.parse(readPref(customKey) || '{}') || {};
+    Object.keys(inputs).forEach(key => { if (validColor(saved[key])) inputs[key].value = saved[key]; });
+} catch (_) {}
+function palette() { return Object.fromEntries(Object.keys(inputs).map(key => [key, inputs[key].value])); }
+function mixHex(hex, target, ratio) {
+    const n = parseInt(hex.slice(1),16);
+    const t = target === 'white' ? 255 : 0;
+    return '#' + [16,8,0].map(shift => Math.round(((n >> shift) & 255) * (1-ratio) + t*ratio).toString(16).padStart(2,'0')).join('');
+}
+const customCard = document.createElement('button');
+customCard.type = 'button';
+customCard.className = 'card';
+function updateCustomPreview() {
+    const p = palette();
+    const t = { pal:[mixHex(p.tree,'black',.65),mixHex(p.tree,'black',.32),p.tree,p.lights,p.star,mixHex(p.lights,'white',.3)] };
+    const art = themeArt(t, 4268);
+    customCard.style.setProperty('--accent',p.tree);
+    customCard.style.setProperty('--glow',p.tree+'40');
+    customCard.innerHTML = '<span class="key">4</span>' + art + '<div class="name">自定义</div><div class="sub2">自由配色 · 专属星光</div><div class="go">开始创作 →</div>';
+    document.getElementById('custom-preview').innerHTML = art;
+    writePref(customKey, JSON.stringify(p));
+}
+function openCustom() { if (!dialog.open) dialog.showModal(); }
+customCard.addEventListener('click', openCustom);
+grid.appendChild(customCard);
+let previewFrame = 0;
+Object.values(inputs).forEach(input => input.addEventListener('input', () => {
+    if (!previewFrame) previewFrame = requestAnimationFrame(() => { previewFrame = 0; updateCustomPreview(); });
+}));
+document.getElementById('custom-reset').addEventListener('click', () => {
+    Object.keys(defaults).forEach(key => { inputs[key].value = defaults[key]; });
+    updateCustomPreview();
+});
+document.getElementById('custom-cancel').addEventListener('click', () => dialog.close());
+document.getElementById('custom-enter').addEventListener('click', () => {
+    const p = palette();
+    writePref(customKey,JSON.stringify(p));
+    dialog.close();
+    location.href = sceneUrl('dream.html', p);
+});
+updateCustomPreview();
+addEventListener('pageshow', () => {
+    const saved = readPref(qualityKey);
+    if (qualityOptions.includes(saved)) qualitySelect.value = saved;
+    syncQualityLinks();
+});
 document.addEventListener('keydown', (e) => {
-    if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+    if (dialog.open || (e.target && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName))) return;
     const n = parseInt(e.key, 10);
-    if (n >= 1 && n <= THEMES.length) location.href = THEMES[n - 1].file;
+    if (n >= 1 && n <= THEMES.length) location.href = sceneUrl(THEMES[n - 1].file);
+    else if (n === 4) openCustom();
 });
 
 /* ---------- 背景细星 ---------- */
