@@ -537,7 +537,7 @@ h1 { word-break: break-word; }
         import { UnrealBloomPass } from './vendor/three/addons/postprocessing/UnrealBloomPass.js';
         import { OutputPass } from './vendor/three/addons/postprocessing/OutputPass.js';
         import { RoomEnvironment } from './vendor/three/addons/environments/RoomEnvironment.js';
-        import { createPerf, scaleBloomPass, SPEC } from './perf.js?v=mobile2';
+        import { createPerf, scaleBloomPass, SPEC } from './perf.js?v=perf9';
         import { prepareHandAssets, createHandTracker } from './hand-loader.js';
         const SPEC_OF = function (tier) { return SPEC[tier] || SPEC.high; };
 
@@ -549,6 +549,16 @@ h1 { word-break: break-word; }
         let fwWidth, fwHeight, fwScale;
         let particles = [];
         let smokes = [];
+        let fwDirty = false, lastFireworkAt = -Infinity;
+        function fwBudget() {
+            const q = window.__QUALITY__;
+            const tier = q ? q.tier : 'medium';
+            const mobile = q ? q.mobile : /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+            const level = ({ultra:4,high:3,medium:2,low:1,potato:0})[tier] ?? 2;
+            return mobile ? {count:[14,20,30,44,58][level],smoke:[0,0,12,24,40][level],max:[55,85,130,200,300][level],shells:[1,2,3,4,5][level],trail:[5,6,8,10,14][level]} : {count:[16,24,40,64,84][level],smoke:[0,8,32,64,100][level],max:[65,110,200,340,600][level],shells:[1,2,3,4,5][level],trail:[6,8,12,16,20][level]};
+        }
+        function addSmoke(x,y) { if (smokes.length < fwBudget().smoke) smokes.push(new Smoke(x,y)); }
+        function addFireParticle(p) { if (particles.length < fwBudget().max) particles.push(p); }
 
         const glowCanvas = document.createElement('canvas'); glowCanvas.width = 32; glowCanvas.height = 32;
         const gCtx = glowCanvas.getContext('2d'); const gradG = gCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
@@ -582,7 +592,7 @@ h1 { word-break: break-word; }
                 this.friction = 0.94;
                 this.gravity = 0.07 * fwScale * SPEED_MOD;
                 this.life = random(180, 250) / SPEED_MOD; this.maxLife = this.life;
-                this.trail = []; this.maxTrail = 20;
+                this.trail = []; this.maxTrail = fwBudget().trail;
                 this.color = color; this.depthScale = depthScale;
                 this.width = (color.name === 'champagne' ? 3.0 : 2.0) * fwScale * depthScale;
             }
@@ -591,7 +601,7 @@ h1 { word-break: break-word; }
                 if (this.trail.length > this.maxTrail) this.trail.shift();
                 this.vx *= this.friction; this.vy *= this.friction; this.vy += this.gravity;
                 this.x += this.vx; this.y += this.vy; this.life--;
-                if (this.life % 8 === 0) smokes.push(new Smoke(this.x, this.y));
+                if (this.life % 8 === 0) addSmoke(this.x, this.y);
                 return this.life > 0;
             }
             draw() {
@@ -625,12 +635,12 @@ h1 { word-break: break-word; }
             }
             update() {
                 this.vy += this.gravity; this.x += this.vx; this.y += this.vy;
-                if (Math.random() > 0.7) smokes.push(new Smoke(this.x, this.y));
+                if (Math.random() > 0.7) addSmoke(this.x, this.y);
                 if (this.vy >= 0) {
                     this.isDead = true;
                     if (this.type === 'willow') explodeWillow(this.x, this.y, this.depthScale);
                     else if (this.type === 'comet') explodeComet(this.x, this.y);
-                    for (let i = 0; i < 6; i++) smokes.push(new Smoke(this.x + random(-10,10), this.y + random(-10,10)));
+                    for (let i = 0; i < 3; i++) addSmoke(this.x + random(-10,10), this.y + random(-10,10));
                 }
                 return !this.isDead;
             }
@@ -645,39 +655,31 @@ h1 { word-break: break-word; }
         }
 
         function explodeWillow(x, y, depthScale) {
-            const count = 84;
+            const count = fwBudget().count;
             for (let i = 0; i < count; i++) {
                 const angle = random(0, Math.PI * 2);
                 const speed = random(5, 22) * fwScale * depthScale;
                 const color = FW_COLORS[Math.floor(Math.random() * FW_COLORS.length)];
-                particles.push(new WillowParticle(x, y, angle, speed, color, depthScale));
+                addFireParticle(new WillowParticle(x, y, angle, speed, color, depthScale));
             }
         }
-        function explodeComet(x, y) { for (let k = 0; k < 15; k++) { const ang = random(0, Math.PI * 2); const spd = random(2, 8) * fwScale; particles.push(new Spark(x, y, Math.cos(ang)*spd, Math.sin(ang)*spd, true)); } }
+        function explodeComet(x, y) { for (let k = 0; k < Math.min(15, Math.ceil(fwBudget().count / 3)); k++) { const ang = random(0, Math.PI * 2); const spd = random(2, 8) * fwScale; addFireParticle(new Spark(x, y, Math.cos(ang)*spd, Math.sin(ang)*spd, true)); } }
         function resizeFireworks() { fwWidth = fwCanvas.width = window.innerWidth; fwHeight = fwCanvas.height = window.innerHeight; fwScale = Math.min(fwWidth, fwHeight) / 900; }
 
         function triggerChapter3Fireworks() {
-            const cx = fwWidth / 2; const targetBaseY = fwHeight * 0.22; const spreadW = fwWidth * 0.62;
-            const startX = cx - spreadW / 2; const stepX = spreadW / 4;
-            for (let i = 0; i < 5; i++) {
-                const targetX = startX + stepX * i;
-                const targetY = targetBaseY + random(-50, 50) * fwScale;
-                const depth = random(0.8, 1.2);
-                setTimeout(() => { particles.push(new Shell(cx, fwHeight, targetX, targetY, 'willow', depth)); }, i * 200);
+            const now = performance.now();
+            if (now-lastFireworkAt < 6000 || particles.length > fwBudget().max/2) return;
+            lastFireworkAt = now;
+            const budget = fwBudget();
+            const cx = fwWidth/2, y = fwHeight*0.24, spread = fwWidth*0.58;
+            for (let i=0;i<budget.shells;i++) {
+                const x = budget.shells === 1 ? cx : cx-spread/2+spread*i/(budget.shells-1);
+                setTimeout(() => { if (!document.hidden && !cameraPageLeaving) addFireParticle(new Shell(cx,fwHeight,x,y,'willow',random(.8,1.15))); },i*240);
             }
-            setTimeout(() => {
-                for (let i = 0; i < 6; i++) {
-                    const x = (i < 3) ? (fwWidth * 0.15 + i*30*fwScale) : (fwWidth * 0.85 - (i-3)*30*fwScale);
-                    const tx = x + (i < 3 ? 50 : -50) * fwScale;
-                    setTimeout(() => { particles.push(new Shell(x, fwHeight, tx, fwHeight*0.6, 'comet', 0.8)); }, i * 150);
-                }
-            }, 1200);
-            setTimeout(() => {
-                for (let i = 0; i < 3; i++) {
-                    const x = cx + (i - 1) * 200 * fwScale;
-                    setTimeout(() => { particles.push(new Shell(x, fwHeight, x, fwHeight*0.3, 'willow', 1.0)); }, i * 300);
-                }
-            }, 2000);
+            if (budget.shells >= 4) for (let i=0;i<2;i++) {
+                const x=fwWidth*(i===0?.18:.82);
+                setTimeout(()=>{if(!document.hidden&&!cameraPageLeaving)addFireParticle(new Shell(x,fwHeight,cx,fwHeight*.55,'comet',.8));},1000+i*200);
+            }
         }
 
         // ==========================================
@@ -777,6 +779,7 @@ h1 { word-break: break-word; }
 
             // ---------- 自适应画质 ----------
             PERF = createPerf({
+                canAdapt: () => !handInitBusy && !cameraReconnectBusy && !particles.length && !smokes.length,
                 apply: function (spec) {
                     const pr = Math.min(window.devicePixelRatio || 1, spec.pixelRatioCap);
                     if (bloomPassRef) {
@@ -1759,7 +1762,10 @@ h1 { word-break: break-word; }
                 '捏合比　　' + DIAG.pinch + '\n' +
                 '捏合状态　' + (DIAG.hand ? (DIAG.grab ? '已捏合' : '未捏合') : '—') + '\n' +
                 '当前状态　' + STATE.mode + '\n' +
-                '画质档位　' + qualityLabel() +
+                '画质档位　' + qualityLabel() + '\n' +
+                '推理耗时　' + Math.round(inferenceMs) + ' ms\n' +
+                '绘制提交　' + Math.round(drawMs) + ' ms\n' +
+                '烟花粒子　' + particles.length +
                 (DIAG.err ? '\n错误　　　' + DIAG.err : '');
             diagText.style.cssText = 'display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-width:min(320px,78vw)';
         }
@@ -2078,6 +2084,7 @@ h1 { word-break: break-word; }
         }
 
         let lastDiagAt = 0, lastInferenceAt = 0, inferenceErrors = 0, lastPlayAttempt = 0;
+        let inferenceMs = 0, nextInferenceAt = 0, drawMs = 0;
         async function predictWebcam() {
             try {
                 // 页面切到后台时不做识别，省电也省算力
@@ -2087,6 +2094,8 @@ h1 { word-break: break-word; }
                 // 按画质档位限频：低档位下识别频率跟着降，不再每帧都跑模型
                 const hz = (window.__QUALITY__ && SPEC_OF(window.__QUALITY__.tier).detectHz) || 20;
                 const minGap = 1000 / hz;
+                // 推理实际耗时参与限频；长推理后留出更多主线程时间给渲染。
+                const adaptiveGap = Math.max(minGap, Math.min(220, inferenceMs * 2.8));
                 if (video && video.srcObject && video.paused && now - lastPlayAttempt > 1500) { lastPlayAttempt = now; ensureCameraPlaying(); }
                 // 首帧从未到达也必须触发超时，不能依赖已有推理次数。
                 if (video && video.readyState >= 2 && video.videoWidth && video.currentTime !== cameraLastMediaTime) {
@@ -2101,11 +2110,15 @@ h1 { word-break: break-word; }
                 }
 
                 if (!cameraReconnectBusy && video && video.readyState >= 2 && video.videoWidth && !video.paused && video.currentTime !== lastVideoTime
-                    && (now - lastDetectAt) >= minGap) {
+                    && now >= nextInferenceAt && (now - lastDetectAt) >= adaptiveGap) {
                     lastVideoTime = video.currentTime;
                     lastDetectAt = now;
                     if (handLandmarker) {
+                        const inferStart = performance.now();
                         const result = handLandmarker.detectForVideo(video, now);
+                        const cost = performance.now() - inferStart;
+                        inferenceMs = inferenceMs ? inferenceMs*0.75+cost*0.25 : cost;
+                        nextInferenceAt = performance.now() + Math.min(140, inferenceMs * 1.4);
                         DIAG.detections++;
                         lastInferenceAt = now;
                         inferenceErrors = 0;
@@ -2164,7 +2177,7 @@ h1 { word-break: break-word; }
                 if (!document.hidden) {
                     DIAG.frames++;
                     const now = performance.now();
-                    if (now - lastDiagAt >= 250) { lastDiagAt = now; updateDiag(); }
+                    if (now - lastDiagAt >= 500) { lastDiagAt = now; updateDiag(); }
                 }
                 requestAnimationFrame(predictWebcam);
             }
@@ -2193,10 +2206,13 @@ h1 { word-break: break-word; }
             if (innerGlowSprite2) innerGlowSprite2.material.opacity = 0.05 * solid;
 
             // 烟花
-            fwCtx.clearRect(0, 0, fwWidth, fwHeight);
-            fwCtx.globalCompositeOperation = 'lighter';
-            let sIdx = smokes.length; while (sIdx--) { if (!smokes[sIdx].update()) smokes.splice(sIdx, 1); else smokes[sIdx].draw(); }
-            let pIdx = particles.length; while (pIdx--) { if (!particles[pIdx].update()) particles.splice(pIdx, 1); else particles[pIdx].draw(); }
+            if (particles.length || smokes.length || fwDirty) {
+                fwCtx.clearRect(0, 0, fwWidth, fwHeight);
+                fwCtx.globalCompositeOperation = 'lighter';
+                let sIdx = smokes.length; while (sIdx--) { if (!smokes[sIdx].update()) smokes.splice(sIdx, 1); else smokes[sIdx].draw(); }
+                let pIdx = particles.length; while (pIdx--) { if (!particles[pIdx].update()) particles.splice(pIdx, 1); else particles[pIdx].draw(); }
+                fwDirty = !!(particles.length || smokes.length);
+            }
 
             // 飘雪
             if (snowSystem) {
@@ -2244,11 +2260,14 @@ h1 { word-break: break-word; }
             }
 
             particleSystem.forEach(p => p.update(dt, STATE.mode, STATE.focusTarget));
+            const drawStart = performance.now();
             composer.render();
+            const drawCost = performance.now()-drawStart;
+            drawMs = drawMs ? drawMs*0.85+drawCost*0.15 : drawCost;
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=compat8">← 换个版本</a>
+    <a id="back-menu" href="./?v=perf9">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
