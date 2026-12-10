@@ -10,6 +10,14 @@
 
 ![版本选择页](预览-选择页.png)
 
+## 在线体验
+
+- [打开一树星光 · 手势交互圣诞树](https://zlrjane66-design.github.io/starlit-christmas-tree/)（需启用 GitHub Pages）
+
+网站通过 GitHub Pages 提供 HTTPS 访问，无需下载安装。首次使用手势识别时请允许摄像头权限；也可直接使用鼠标或触屏操作。
+
+部署方式：在仓库 Settings → Pages 中选择 Deploy from a branch，分支 `main`，目录 `/(root)`，保存后等待部署成功。根目录入口会跳转到 `site/`，所有网页和依赖保留原目录。若更改 GitHub 用户名，请同步更新上述在线地址。
+
 ## 三套配色
 
 | 版本 | 文件 | 特点 |
