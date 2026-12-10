@@ -311,8 +311,14 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
-                <h3>星夜版 · 电影光影模式</h3>
+                <h3>移动端摄像头与手势恢复</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>调整摄像头预览及自动播放恢复，补充视频帧和推理次数诊断、异常重试及摄像头重连。</li><li>放宽低帧率下的手势连续性限制，避免无照片时捏合判定阻挡基本手势。</li><li>所有主题同步修复，保留星夜电影模式。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/8009913d9530e89c9d65c2df202db338e4728e27" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>星夜版 · 电影光影模式</h3>
+                <div class="release-date">2026.12.11 · 电影光影更新</div>
                 <ul><li>星夜新增可即时切换的标准 / 电影光影，首次默认关闭，保存上次选择；授权后的设置页及场景内均可切换。</li><li>以粒子着色器模拟冷暖塑形，重新调校曝光、泛光和地面光池，并加入柔和雾光、镜头暗角与更克制的相机呼吸。</li><li>沿用自适应画质，不增加全屏后处理通道；流畅和省电档关闭额外雾光，照片聚焦时减弱效果。其他主题保持原样。</li></ul>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/e67e5a5c55ff1d11db658659c60690ca9ea56abc" target="_blank" rel="noopener noreferrer">查看相关提交</a>
             </article>
@@ -537,7 +543,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    if (file === 'dream.html') url.searchParams.set('v', 'cinema2');
+    url.searchParams.set('v', 'handfix3');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
