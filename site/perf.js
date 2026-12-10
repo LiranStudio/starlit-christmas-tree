@@ -33,7 +33,7 @@ export const SPEC = {
 function guessTier() {
   // 网址显式指定优先：?q=high
   const q = new URLSearchParams(location.search).get('q');
-  if (q && TIERS.includes(q)) return { tier: q, locked: true };
+  if (q && TIERS.includes(q)) return { tier: q, locked: true, mobile: /Android|iPhone|iPad|iPod|HarmonyOS|Mobile/i.test(navigator.userAgent || '') || Math.min(window.innerWidth,window.innerHeight)<620 };
 
   const ua = navigator.userAgent || '';
   const mobile = /Android|iPhone|iPad|iPod|HarmonyOS|Mobile/i.test(ua)
@@ -58,7 +58,7 @@ function guessTier() {
   let tier;
   const fastMobile = /adreno[^0-9]*(?:7[3-9]\d|8\d\d)|apple\s+a(?:1[6-9]|2\d)|mali[- ]?g(?:7[12]0|7[12]5)|immortalis/i.test(gpu);
   if (weak) tier = 'potato';
-  else if (mobile) tier = fastMobile ? 'high' : 'medium';
+  else if (mobile) tier = 'medium';
   else if (integrated) tier = 'medium';
   else tier = 'high';
 
@@ -83,11 +83,11 @@ export function createPerf(options) {
     failedUp: {}          // 升档后掉帧的档位，不再重试
   };
 
-  const WARMUP_FRAMES = 50;               // 切换后跳过这么多帧再统计
-  const WINDOW_FRAMES = 45;               // 每个统计窗口的帧数
+  const WARMUP_FRAMES = 12;               // 切换后跳过这么多帧再统计
+  const WINDOW_FRAMES = 20;               // 每个统计窗口的帧数
   const DOWN_MS = 21.0;                   // 平均帧间隔超过它算掉帧（约 <48fps）
   const UP_MS = 18.0;                     // 允许稳定 60Hz 的浏览器尝试升档
-  const UP_WINDOWS = 6;                   // 连续多少个窗口流畅才尝试升档
+  const UP_WINDOWS = 14;                   // 连续多少个窗口流畅才尝试升档
   const MAX_UPGRADES = 2;
 
   let warmup = WARMUP_FRAMES;
@@ -156,12 +156,12 @@ export function createPerf(options) {
     state.avgGap = avg;
     state.fps = 1000 / avg;
 
-    if (state.locked) return;
+    if (state.locked || (options.canAdapt && !options.canAdapt())) { slowWindows = 0; fastWindows = 0; return; }
 
     if (avg > DOWN_MS) {
       fastWindows = 0;
       slowWindows++;
-      if (slowWindows >= 2) {
+      if (slowWindows >= 2 || avg > 55) {
         // 连续两个窗口掉帧 → 降档，并记住当前档升不上去
         state.failedUp[state.tier] = true;
         if (stepDown('slow')) slowWindows = 0;
@@ -184,7 +184,7 @@ export function createPerf(options) {
   function start() {
     if (running) return;
     running = true;
-    last = 0;
+    last = 0; gaps = []; warmup = WARMUP_FRAMES;
     rafId = requestAnimationFrame(tick);
   }
 
