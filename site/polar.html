@@ -208,8 +208,10 @@ h1 { word-break: break-word; }
                     <button type="button" class="file-btn" style="flex:1;min-width:110px" onclick="document.getElementById('photo-files-input').click()">从文件多选</button>
                     <input type="file" id="photo-input" multiple accept="image/*" style="display: none;" onchange="handleSetupFiles(this, 'photo-btn')">
                     <input type="file" id="photo-files-input" multiple style="display: none;" onchange="handleSetupFiles(this, 'photo-btn')">
+                    <button type="button" class="file-btn" style="flex-basis:100%" onclick="document.getElementById('photo-zip-input').click()">ZIP 批量导入（单选浏览器备用）</button>
+                    <input type="file" id="photo-zip-input" accept=".zip,application/zip,application/x-zip-compressed" style="display:none" onchange="importPhotoZip(this)">
                 </div>
-                <div id="photo-status" role="status" aria-live="polite" style="font-size:12px;line-height:1.5;margin-top:6px;color:inherit;opacity:.85;white-space:normal">已添加 0 张。可长按多选；相册只能单选时，请使用“从文件多选”。</div>
+                <div id="photo-status" role="status" aria-live="polite" style="font-size:12px;line-height:1.5;margin-top:6px;color:inherit;opacity:.85;white-space:normal">已添加 0 张。若相册和文件均只能单选，可选择 ZIP 照片压缩包一次导入。</div>
             </div>
 
             <div class="setup-group">
@@ -239,6 +241,7 @@ h1 { word-break: break-word; }
         <canvas id="webcam-preview"></canvas>
     </div>
 
+    <script src="./photo-zip.js"></script>
     <script>
         // --- GLOBAL VARIABLES ---
         let userPhotos = [];
@@ -313,7 +316,7 @@ h1 { word-break: break-word; }
         // --- PHASE 3: SETUP & REVEAL ---
         const photoKeys = new Set();
         let photoQueue = Promise.resolve();
-        let photosPending = 0, photoFailures = 0;
+        let photosPending = 0, photoFailures = 0, zipPending = 0, zipError = '';
 
         function updatePhotoStatus() {
             const btn = document.getElementById('photo-btn');
@@ -324,10 +327,11 @@ h1 { word-break: break-word; }
             status.textContent = '已添加 ' + userPhotos.length + ' 张' +
                 (photosPending ? ' · 正在读取 ' + photosPending + ' 张' : '') +
                 (photoFailures ? ' · ' + photoFailures + ' 张读取失败或格式不支持' : '') +
-                '。可长按多选，也可分批追加。';
-            start.disabled = photosPending > 0;
-            start.textContent = photosPending ? '正在读取照片…' : '开 始';
-            start.style.opacity = photosPending ? '0.65' : '';
+                (zipPending ? ' · 正在解压 ZIP' : '') + (zipError ? ' · ' + zipError : '') +
+                '。可多选、分批追加或导入 ZIP。';
+            start.disabled = photosPending > 0 || zipPending > 0;
+            start.textContent = start.disabled ? '正在读取照片…' : '开 始';
+            start.style.opacity = start.disabled ? '0.65' : '';
         }
 
         function loadPhoto(file) {
@@ -367,6 +371,23 @@ h1 { word-break: break-word; }
             if (btnId !== 'photo-btn') return;
             // Clear only the picker, not the accumulated photos.
             input.value = '';
+            queuePhotoFiles(files);
+        }
+
+        async function importPhotoZip(input) {
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file || zipPending) return;
+            zipPending++; zipError = ''; updatePhotoStatus();
+            try {
+                if (!window.readPhotoZip) throw Error('ZIP 模块未加载，请刷新页面');
+                queuePhotoFiles(await window.readPhotoZip(file));
+            } catch (error) {
+                zipError = error.message || 'ZIP 导入失败';
+            } finally { zipPending--; updatePhotoStatus(); }
+        }
+
+        function queuePhotoFiles(files) {
             const batch = [];
             for (const file of files) {
                 if (!/^image\//i.test(file.type) && !/\.(jpe?g|png|webp|gif|avif|heic|heif|bmp|svg|tiff?)$/i.test(file.name)) {
@@ -398,7 +419,7 @@ h1 { word-break: break-word; }
         }
 
         function finishSetupAndReveal() {
-            if (photosPending > 0) return;
+            if (photosPending > 0 || zipPending > 0) return;
             const greeting = document.getElementById('greeting-input').value.trim() || "Merry Christmas";
             document.getElementById('main-title').innerText = greeting;
 
