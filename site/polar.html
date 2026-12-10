@@ -266,18 +266,6 @@ h1 { word-break: break-word; }
                 </details>
             </div>
 
-            <div class="setup-group">
-                <label class="setup-label" for="quality-select">画面质量</label>
-                <select id="quality-select" class="setup-input" style="width:100%;box-sizing:border-box;color-scheme:dark">
-                    <option value="auto" selected>自动 · 推荐（优先保持流畅）</option>
-                    <option value="ultra">超高清 · 手动锁定</option>
-                    <option value="high">高清 · 手动锁定</option>
-                    <option value="medium">均衡 · 手动锁定</option>
-                    <option value="low">流畅 · 手动锁定</option>
-                    <option value="potato">省电 · 手动锁定</option>
-                </select>
-                <div style="font-size:12px;opacity:.8;margin-top:5px">高性能手机可尝试高清或超高清；若掉帧，请切回自动。</div>
-            </div>
             <button type="button" class="action-btn" id="start-experience-btn" onclick="finishSetupAndReveal()">开 始</button>
         </div>
     </div>
@@ -1836,7 +1824,10 @@ h1 { word-break: break-word; }
         // 手势防抖改成按时间算，不按帧数算：
         // 这样无论识别频率是 30Hz 还是 8Hz，手要保持同样的时长才会触发。
         const STABLE_MS = 260;
-        const FOCUS_MS = 90;
+        const FOCUS_MS = 140;
+        const RELEASE_MS = 220;
+        let smoothPinch = null, pinchHeld = false, lastHandAt = 0;
+        let focusReady = true;
         let lastDetectAt = 0;
 
         function startPredict() {
@@ -1847,20 +1838,23 @@ h1 { word-break: break-word; }
 
         // 掌宽归一：手离镜头远近不影响判定
         function classifyGesture(lm) {
-            const d = function (a, b) { return Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y); };
+            const aspect = video && video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 1;
+            const d = function (a, b) { return Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y); };
             const palm = Math.max(d(0, 9), 1e-6);
             let extended = 0;
             [[8, 6], [12, 10], [16, 14], [20, 18]].forEach(function (pair) {
                 if (d(pair[0], 0) > d(pair[1], 0) * 1.22) extended++;
             });
-            const indexOpen = d(8, 0) > d(5, 0) * 1.10;
+            const indexOpen = d(8, 0) > d(5, 0) * 1.02 && d(8, 0) > d(6, 0) * 0.82;
             return { extended: extended, palm: palm, pinch: d(4, 8) / palm, indexOpen: indexOpen };
         }
 
         function decideAction(g) {
-            if (STATE.mode === 'FOCUS') return (g.pinch > 0.55) ? 'SCATTER' : null;
+            // 捏合/松开使用不同阈值，避免手指轻微抖动导致照片跳回。
+            if (STATE.mode === 'FOCUS') return g.pinch > 0.64 ? 'SCATTER' : null;
+            if (g.pinch > 0.64) focusReady = true;
             const hasPhoto = particleSystem.some(function (p) { return p.type === 'PHOTO'; });
-            if (g.pinch < 0.30 && g.indexOpen) return hasPhoto ? 'FOCUS' : null;
+            if (pinchHeld) return hasPhoto && focusReady ? 'FOCUS' : null;
             if (g.extended >= 4) return 'SCATTER';
             if (g.extended <= 1) return 'TREE';
             return null;
@@ -1887,6 +1881,11 @@ h1 { word-break: break-word; }
                         if (hits.length > 0) {
                             const lm = hits[0];
                             const g = classifyGesture(lm);
+                            if (now - lastHandAt > 350) { smoothPinch = null; pinchHeld = false; candAction = null; candSince = 0; }
+                            lastHandAt = now;
+                            smoothPinch = smoothPinch === null ? g.pinch : smoothPinch * 0.45 + g.pinch * 0.55;
+                            g.pinch = smoothPinch;
+                            pinchHeld = pinchHeld ? g.pinch < 0.48 : (g.pinch < 0.36 && g.indexOpen);
                             DIAG.hand = true; DIAG.ext = g.extended; DIAG.pinch = g.pinch.toFixed(2);
                             STATE.hand.detected = true;
                             STATE.hand.x = (lm[9].x - 0.5) * 2;
@@ -1900,12 +1899,13 @@ h1 { word-break: break-word; }
                                     candAction = act;
                                     candSince = now;
                                 }
-                                const need = (act === 'FOCUS') ? FOCUS_MS : STABLE_MS;
+                                const need = act === 'FOCUS' ? FOCUS_MS : (STATE.mode === 'FOCUS' && act === 'SCATTER' ? RELEASE_MS : STABLE_MS);
                                 if (act && (now - candSince) >= need) {
                                     if (act === 'FOCUS') {
                                         const photos = particleSystem.filter(p => p.type === 'PHOTO');
                                         if (photos.length > 0) {
                                             STATE.mode = 'FOCUS';
+                                            focusReady = false;
                                             STATE.photoIndex = (STATE.photoIndex + 1) % photos.length;
                                             STATE.focusTarget = photos[STATE.photoIndex].mesh;
                                         }
@@ -1918,6 +1918,7 @@ h1 { word-break: break-word; }
                         } else {
                             DIAG.hand = false;
                             STATE.hand.detected = false;
+                            smoothPinch = null; pinchHeld = false; lastHandAt = 0;
                             candAction = null; candSince = 0;
                         }
                     }
