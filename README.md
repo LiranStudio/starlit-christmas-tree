@@ -12,7 +12,7 @@
 
 ## 在线体验
 
-- [打开一树星光 · 手势交互圣诞树](https://zlrjane66-design.github.io/starlit-christmas-tree/)（需启用 GitHub Pages）
+- [打开一树星光 · 手势交互圣诞树](https://liranstudio.github.io/starlit-christmas-tree/)
 
 网站通过 GitHub Pages 提供 HTTPS 访问，无需下载安装。首次使用手势识别时请允许摄像头权限；也可直接使用鼠标或触屏操作。
 
