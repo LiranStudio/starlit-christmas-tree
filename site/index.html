@@ -311,8 +311,14 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
-                <h3>移动端摄像头与手势恢复</h3>
+                <h3>五指识别诊断完善</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>新增拇指伸展的独立判定，显示五指总数与拇指状态；保留四指基础动作与拇指食指捏合逻辑。</li><li>未检测到手时清除旧的手指数量与捏合比，避免误读。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/d72a4fbd57e181a4177037df9ac7eab98acb0d29" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>移动端摄像头与手势恢复</h3>
+                <div class="release-date">2026.12.11 · 摄像头恢复</div>
                 <ul><li>调整摄像头预览及自动播放恢复，补充视频帧和推理次数诊断、异常重试及摄像头重连。</li><li>放宽低帧率下的手势连续性限制，避免无照片时捏合判定阻挡基本手势。</li><li>所有主题同步修复，保留星夜电影模式。</li></ul>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/8009913d9530e89c9d65c2df202db338e4728e27" target="_blank" rel="noopener noreferrer">查看相关提交</a>
             </article>
@@ -543,7 +549,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    url.searchParams.set('v', 'handfix3');
+    url.searchParams.set('v', 'thumb5');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
