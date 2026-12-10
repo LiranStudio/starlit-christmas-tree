@@ -5,12 +5,6 @@
     // { title: 'Track', url: './music/track.mp3' }
     const BUILTIN_TRACKS = [
     {
-        "title": "平安夜 · 合唱版",
-        "url": "./music/silent-night-choir.mp3",
-        "credit": "U.S. Army Band “Pershing’s Own” · 公共领域",
-        "source": "https://commons.wikimedia.org/wiki/File:Silent_Night_(choral).ogg"
-    },
-    {
         "title": "We Wish You a Merry Christmas · 铃声版",
         "url": "./music/we-wish-you-a-merry-christmas-bells.mp3",
         "credit": "Alexander / Orange Free Sounds · CC BY 4.0",
@@ -139,6 +133,12 @@
         }
     }
     function pause() { attempt++; clearWatch(); player.pause(); status('音乐已暂停。'); syncButtons(); }
+    function stop() {
+        reset();
+        started = false;
+        byId('music-controls').hidden = true;
+        status('音乐已停止。');
+    }
     function toggle() { if (player.paused) play(); else pause(); }
     function start() {
         if (started) return;
@@ -155,7 +155,7 @@
     player.addEventListener('pause', syncButtons);
     player.addEventListener('ended', () => { if (!activeSrc) return; clearWatch(); status('音乐播放结束'); syncButtons(); });
     player.addEventListener('error', () => { if (!activeSrc || !player.error) return; clearWatch(); status('无法播放此音频，可能是链接、网络、格式或平台限制。'); syncButtons(); });
-    window.treeMusic = { changeMode, sourceChanged, selectFile, settingsChanged, setEnabled, preview:toggle, toggle, start };
+    window.treeMusic = { changeMode, sourceChanged, selectFile, settingsChanged, setEnabled, preview:toggle, toggle, start, stop };
     // The script runs after the setup elements are present.
     const trackSelect = byId('music-track');
     if (BUILTIN_TRACKS.length) {
@@ -167,7 +167,19 @@
         });
     }
     settingsChanged(); changeMode(); setEnabled();
+    // Stop before navigation, including browsers that keep the old document in bfcache.
+    document.addEventListener('click', event => {
+        const target = event.target;
+        if (target && target.closest && target.closest('#back-menu')) stop();
+    }, true);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) pause();
+    });
     window.addEventListener('pagehide', event => {
-        if (!event.persisted && localUrl) URL.revokeObjectURL(localUrl);
+        stop();
+        if (!event.persisted && localUrl) { URL.revokeObjectURL(localUrl); localUrl = ''; }
+    });
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) stop();
     });
 })();
