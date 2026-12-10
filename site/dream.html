@@ -202,11 +202,14 @@ h1 { word-break: break-word; }
             </div>
 
             <div class="setup-group">
-                <label class="setup-label">添加照片（可多选）</label>
-                <div class="file-input-wrapper">
-                    <button class="file-btn" id="photo-btn" onclick="document.getElementById('photo-input').click()">选择图片</button>
+                <label class="setup-label">添加照片（支持多选、分批追加）</label>
+                <div class="file-input-wrapper" style="display:flex;gap:8px;flex-wrap:wrap">
+                    <button type="button" class="file-btn" id="photo-btn" style="flex:1;min-width:110px" onclick="document.getElementById('photo-input').click()">选择多张图片</button>
+                    <button type="button" class="file-btn" style="flex:1;min-width:110px" onclick="document.getElementById('photo-files-input').click()">从文件多选</button>
                     <input type="file" id="photo-input" multiple accept="image/*" style="display: none;" onchange="handleSetupFiles(this, 'photo-btn')">
+                    <input type="file" id="photo-files-input" multiple style="display: none;" onchange="handleSetupFiles(this, 'photo-btn')">
                 </div>
+                <div id="photo-status" role="status" aria-live="polite" style="font-size:12px;line-height:1.5;margin-top:6px;color:inherit;opacity:.85;white-space:normal">已添加 0 张。可长按多选；相册只能单选时，请使用“从文件多选”。</div>
             </div>
 
             <div class="setup-group">
@@ -217,7 +220,7 @@ h1 { word-break: break-word; }
                 </div>
             </div>
 
-            <button class="action-btn" onclick="finishSetupAndReveal()">开 始</button>
+            <button type="button" class="action-btn" id="start-experience-btn" onclick="finishSetupAndReveal()">开 始</button>
         </div>
     </div>
 
@@ -307,31 +310,94 @@ h1 { word-break: break-word; }
         }
 
         // --- PHASE 3: SETUP & REVEAL ---
+        const photoKeys = new Set();
+        let photoQueue = Promise.resolve();
+        let photosPending = 0, photoFailures = 0;
+
+        function updatePhotoStatus() {
+            const btn = document.getElementById('photo-btn');
+            const status = document.getElementById('photo-status');
+            const start = document.getElementById('start-experience-btn');
+            btn.classList.toggle('selected', userPhotos.length > 0);
+            btn.textContent = userPhotos.length ? '继续添加图片' : '选择多张图片';
+            status.textContent = '已添加 ' + userPhotos.length + ' 张' +
+                (photosPending ? ' · 正在读取 ' + photosPending + ' 张' : '') +
+                (photoFailures ? ' · ' + photoFailures + ' 张读取失败或格式不支持' : '') +
+                '。可长按多选，也可分批追加。';
+            start.disabled = photosPending > 0;
+            start.textContent = photosPending ? '正在读取照片…' : '开 始';
+            start.style.opacity = photosPending ? '0.65' : '';
+        }
+
+        function loadPhoto(file) {
+            return new Promise((resolve, reject) => {
+                const url = URL.createObjectURL(file);
+                const img = new Image();
+                let timer;
+                const fail = () => {
+                    clearTimeout(timer);
+                    img.onload = img.onerror = null;
+                    URL.revokeObjectURL(url);
+                    reject(new Error('无法读取图片'));
+                };
+                img.onload = () => {
+                    clearTimeout(timer);
+                    img.onload = img.onerror = null;
+                    if (!img.naturalWidth || !img.naturalHeight) { fail(); return; }
+                    // Keep the local blob URL available for Three.js until the page is closed.
+                    resolve({ src: url, aspect: img.naturalWidth / img.naturalHeight });
+                };
+                img.onerror = fail;
+                timer = setTimeout(fail, 20000);
+                img.src = url;
+            });
+        }
+
         function handleSetupFiles(input, btnId) {
-            const btn = document.getElementById(btnId);
-            if (input.files && input.files.length > 0) {
+            const files = Array.from(input.files || []);
+            if (!files.length) return;
+            if (btnId === 'music-btn') {
+                userAudio = files[0];
+                const btn = document.getElementById(btnId);
                 btn.classList.add('selected');
-                btn.innerText = `已选 ${input.files.length} 个文件`;
-                if (btnId === 'photo-btn') {
-                    userPhotos = [];
-                    Array.from(input.files).forEach(file => {
-                        const reader = new FileReader();
-                        reader.onload = (e) => {
-                            const img = new Image();
-                            img.src = e.target.result;
-                            img.onload = () => {
-                                userPhotos.push({ src: e.target.result, aspect: img.width / img.height });
-                            };
-                        };
-                        reader.readAsDataURL(file);
-                    });
-                } else if (btnId === 'music-btn') {
-                    userAudio = input.files[0];
-                }
+                btn.textContent = '已选 1 个文件';
+                return;
             }
+            if (btnId !== 'photo-btn') return;
+            // Clear only the picker, not the accumulated photos.
+            input.value = '';
+            const batch = [];
+            for (const file of files) {
+                if (!/^image\//i.test(file.type) && !/\.(jpe?g|png|webp|gif|avif|heic|heif|bmp|svg|tiff?)$/i.test(file.name)) {
+                    photoFailures++;
+                    continue;
+                }
+                const key = JSON.stringify([file.name, file.size, file.lastModified]);
+                if (photoKeys.has(key)) continue;
+                photoKeys.add(key);
+                batch.push({ file, key });
+            }
+            photosPending += batch.length;
+            updatePhotoStatus();
+            // Queue batches, preserving selection order and bounding decoding concurrency.
+            photoQueue = photoQueue.then(async () => {
+                for (const { file, key } of batch) {
+                    try {
+                        userPhotos.push(await loadPhoto(file));
+                    } catch (error) {
+                        photoKeys.delete(key);
+                        photoFailures++;
+                        console.warn('Photo read failed:', file.name, error);
+                    } finally {
+                        photosPending--;
+                        updatePhotoStatus();
+                    }
+                }
+            });
         }
 
         function finishSetupAndReveal() {
+            if (photosPending > 0) return;
             const greeting = document.getElementById('greeting-input').value.trim() || "Merry Christmas";
             document.getElementById('main-title').innerText = greeting;
 
