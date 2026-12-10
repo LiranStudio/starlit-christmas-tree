@@ -284,6 +284,7 @@ h1 { word-break: break-word; }
             btn.style.display = 'none';
             spinner.style.display = 'block';
             status.innerText = "正在请求摄像头权限…";
+            if (window.prepareHandAssets) window.prepareHandAssets().catch(() => {});
 
             try {
                 // 手部关键点检测不需要高清画面：480x360 足够，
@@ -369,6 +370,7 @@ h1 { word-break: break-word; }
         import { OutputPass } from './vendor/three/addons/postprocessing/OutputPass.js';
         import { RoomEnvironment } from './vendor/three/addons/environments/RoomEnvironment.js';
         import { createPerf, scaleBloomPass, SPEC } from './perf.js';
+        import { prepareHandAssets, createHandTracker } from './hand-loader.js';
         const SPEC_OF = function (tier) { return SPEC[tier] || SPEC.high; };
 
         // ==========================================
@@ -1487,7 +1489,7 @@ h1 { word-break: break-word; }
         }
 
         // ---------- 手势诊断面板 ----------
-        const DIAG = { hand: false, ext: 0, pinch: '—', model: '加载中', err: '', frames: 0 };
+        const DIAG = { hand: false, ext: 0, pinch: '—', model: '未启动', err: '', frames: 0, retry: false };
         window.__diag = DIAG;
         let diagVisible = true;
         function updateDiag() {
@@ -1495,7 +1497,10 @@ h1 { word-break: break-word; }
             if (!el) return;
             if (!diagVisible) { el.style.display = 'none'; return; }
             el.style.display = 'block';
-            el.textContent =
+            retryHand.hidden = !DIAG.retry;
+            retryHand.style.display = DIAG.retry ? 'block' : 'none';
+            retryHand.textContent = handRetryReload ? '重新进入（CPU 模式）' : '重试手势识别';
+            diagText.textContent =
                 '摄像头　　' + (isCameraReady ? '已连接' : '未授权 / 不可用') + '\n' +
                 '识别模型　' + DIAG.model + '\n' +
                 '检测到手　' + (DIAG.hand ? '是' : '否') + '\n' +
@@ -1522,52 +1527,63 @@ h1 { word-break: break-word; }
             }
         });
 
-        window.initMediaPipeModule = async function (existingStream) {
-            // 手势库按需加载：万一它加载失败，圣诞树照常渲染，只是没有手势
-            let FilesetResolver, HandLandmarker;
-            try {
-                const MP = await import('./vendor/mediapipe/vision_bundle.mjs');
-                FilesetResolver = MP.FilesetResolver;
-                HandLandmarker = MP.HandLandmarker;
-            } catch (e) {
-                DIAG.model = '手势库加载失败（不影响观赏）';
-                DIAG.err = String(e && e.message ? e.message : e);
-                updateDiag();
+        let handInitBusy = false;
+        let handRetryReload = false;
+        const diagText = document.createElement('span');
+        const retryHand = document.createElement('button');
+        retryHand.type = 'button';
+        retryHand.hidden = true;
+        retryHand.style.cssText = 'display:block;pointer-events:auto;margin-top:6px;padding:5px 9px;border:1px solid #8297ad;border-radius:5px;background:#18283d;color:#fff;font:inherit;cursor:pointer;';
+        retryHand.style.display = 'none';
+        ['mousedown', 'touchstart'].forEach(type => retryHand.addEventListener(type, event => event.stopPropagation()));
+        retryHand.addEventListener('click', event => {
+            event.stopPropagation();
+            if (handInitBusy || !globalStream) return;
+            if (handRetryReload) {
+                const url = new URL(location.href);
+                url.searchParams.set('hand', 'cpu');
+                location.replace(url.href);
                 return;
             }
-            video = document.getElementById('webcam');
-            webcamCanvas = document.getElementById('webcam-preview');
-            webcamCtx = webcamCanvas.getContext('2d');
-            webcamCanvas.width = 160; webcamCanvas.height = 120;
+            window.initMediaPipeModule(globalStream);
+        });
+        const diagPanel = document.getElementById('diag');
+        diagPanel.append(diagText, retryHand);
 
-            video.srcObject = existingStream;
-            video.muted = true;
-            video.play().catch(function () {});
-            video.addEventListener("loadeddata", startPredict);
-            if (video.readyState >= 2) startPredict();
-
+        window.prepareHandAssets = prepareHandAssets;
+        window.initMediaPipeModule = async function (existingStream) {
+            if (handInitBusy || handLandmarker) return;
+            handInitBusy = true;
+            handRetryReload = false;
+            DIAG.err = '';
+            DIAG.retry = false;
+            DIAG.model = '正在准备手势资源…';
+            updateDiag();
             try {
-                DIAG.model = '加载中…'; updateDiag();
-                const vision = await FilesetResolver.forVisionTasks("./vendor/mediapipe/wasm");
-                const makeOpts = function (delegate) {
-                    return {
-                        baseOptions: { modelAssetPath: './vendor/hand_landmarker.task', delegate: delegate },
-                        runningMode: "VIDEO", numHands: 1
-                    };
-                };
-                try {
-                    handLandmarker = await HandLandmarker.createFromOptions(vision, makeOpts("GPU"));
-                    DIAG.model = 'GPU 就绪';
-                } catch (gpuErr) {
-                    console.warn("GPU delegate failed, retry with CPU:", gpuErr);
-                    handLandmarker = await HandLandmarker.createFromOptions(vision, makeOpts("CPU"));
-                    DIAG.model = 'CPU 就绪（GPU 不可用）';
+                video = document.getElementById('webcam');
+                webcamCanvas = document.getElementById('webcam-preview');
+                webcamCtx = webcamCanvas.getContext('2d');
+                webcamCanvas.width = 160; webcamCanvas.height = 120;
+                if (video.srcObject !== existingStream) {
+                    video.srcObject = existingStream;
+                    video.muted = true;
+                    video.play().catch(function () {});
                 }
-                updateDiag();
-            } catch (initErr) {
-                DIAG.model = '加载失败';
-                DIAG.err = String((initErr && initErr.message) ? initErr.message : initErr);
-                console.error("MediaPipe init failed:", initErr);
+                startPredict();
+                const result = await createHandTracker(message => {
+                    DIAG.model = message;
+                    updateDiag();
+                });
+                handLandmarker = result.tracker;
+                DIAG.model = result.delegate + ' 就绪';
+            } catch (error) {
+                handRetryReload = !!error.reload;
+                DIAG.model = '加载失败（可触屏操作）';
+                DIAG.err = String(error && error.message ? error.message : error);
+                DIAG.retry = true;
+                console.error('MediaPipe init failed:', error);
+            } finally {
+                handInitBusy = false;
                 updateDiag();
             }
         };
