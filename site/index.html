@@ -311,8 +311,14 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
-                <h3>摄像头首帧与切换主题修复</h3>
+                <h3>拇指与照片捏合算法独立优化</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>以拇指自身骨段比例及手掌横轴判断伸展，适配不同拇指长度与自然弯曲，增加状态防抖。</li><li>照片抓取独立计算指尖距离及食指姿态，降低弯指误拒绝，保留握拳/张掌逻辑；新增捏合状态诊断。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/ea83c75fec5fa6839e2e495b099378055858156e" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>摄像头首帧与切换主题修复</h3>
+                <div class="release-date">2026.12.11 · 摄像头首帧修复</div>
                 <ul><li>新增摄像头首帧等待超时诊断，即使推理次数为零也能提示重新连接；重连会重新请求摄像头流。</li><li>离开场景时释放摄像头，避免切换主题后旧页面占用摄像头；返回缓存页面可重新连接。</li><li>提高预览可见度，并在开始体验时再次尝试播放摄像头视频。</li></ul>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/b85170c5e3acea46d801f263e549f7bde180e44d" target="_blank" rel="noopener noreferrer">查看相关提交</a>
             </article>
@@ -555,7 +561,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    url.searchParams.set('v', 'camera4');
+    url.searchParams.set('v', 'gesture6');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
