@@ -234,7 +234,7 @@ h1 { word-break: break-word; }
                         <input type="checkbox" id="music-enabled" role="switch" checked aria-label="开启背景音乐" onchange="window.treeMusic.setEnabled()" style="width:18px;height:18px;margin:0;accent-color:#8fb6e5">
                         <span id="music-enabled-label">开启</span>
                     </label>
-                    <a href="https://163cn.tv/bmXpIBEM" target="_blank" rel="noopener noreferrer" aria-label="查看推荐音乐 Afterlight，赵力冉，网易云音乐（外部链接）" title="推荐音乐 · Afterlight / 赵力冉" style="color:inherit;opacity:.76;font-size:12px;text-decoration:none;border-bottom:1px solid currentColor;padding:2px 0;white-space:nowrap">查看来源 ↗</a>
+                    <a href="https://163cn.tv/bmXpIBEM" target="_blank" rel="noopener noreferrer" aria-label="查看推荐音乐 Afterlight，赵力冉，网易云音乐（外部链接）" title="推荐音乐 · Afterlight / 赵力冉" style="color:inherit;opacity:.76;font-size:12px;text-decoration:none;border-bottom:1px solid currentColor;padding:2px 0;white-space:nowrap">Afterlight · 查看来源 ↗</a>
                 </div>
                 <details id="music-settings" style="margin-top:8px;border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:9px 11px">
                     <summary style="cursor:pointer;font-size:13px;line-height:1.5;opacity:.88;list-style-position:inside">选择歌曲 / 自定义音乐</summary>
@@ -266,6 +266,18 @@ h1 { word-break: break-word; }
                 </details>
             </div>
 
+            <div class="setup-group">
+                <label class="setup-label" for="quality-select">画面质量</label>
+                <select id="quality-select" class="setup-input" style="width:100%;box-sizing:border-box;color-scheme:dark">
+                    <option value="auto" selected>自动 · 推荐（优先保持流畅）</option>
+                    <option value="ultra">超高清 · 手动锁定</option>
+                    <option value="high">高清 · 手动锁定</option>
+                    <option value="medium">均衡 · 手动锁定</option>
+                    <option value="low">流畅 · 手动锁定</option>
+                    <option value="potato">省电 · 手动锁定</option>
+                </select>
+                <div style="font-size:12px;opacity:.8;margin-top:5px">高性能手机可尝试高清或超高清；若掉帧，请切回自动。</div>
+            </div>
             <button type="button" class="action-btn" id="start-experience-btn" onclick="finishSetupAndReveal()">开 始</button>
         </div>
     </div>
@@ -291,7 +303,7 @@ h1 { word-break: break-word; }
     </div>
     <style>#music-controls[hidden], #music-preview[hidden], #music-local[hidden], #music-online[hidden], #music-builtin[hidden]{display:none!important} #music-btn{overflow-wrap:anywhere;white-space:normal} #setup-screen .setup-container{box-sizing:border-box;max-width:100%;max-height:86vh;max-height:86dvh;overflow-y:auto}</style>
     <script src="./photo-zip.js"></script>
-    <script src="./music-player.js?v=playlist1"></script>
+    <script src="./music-player.js?v=mobile2"></script>
     <script>
         // --- GLOBAL VARIABLES ---
         let userPhotos = [];
@@ -493,7 +505,7 @@ h1 { word-break: break-word; }
         import { UnrealBloomPass } from './vendor/three/addons/postprocessing/UnrealBloomPass.js';
         import { OutputPass } from './vendor/three/addons/postprocessing/OutputPass.js';
         import { RoomEnvironment } from './vendor/three/addons/environments/RoomEnvironment.js';
-        import { createPerf, scaleBloomPass, SPEC } from './perf.js';
+        import { createPerf, scaleBloomPass, SPEC } from './perf.js?v=mobile2';
         import { prepareHandAssets, createHandTracker } from './hand-loader.js';
         const SPEC_OF = function (tier) { return SPEC[tier] || SPEC.high; };
 
@@ -647,7 +659,7 @@ h1 { word-break: break-word; }
         })();
 
         const CONFIG = {
-            particles: { count: IS_MOBILE ? 20000 : 42000, treeHeight: 23, treeRadius: 9.2 },
+            particles: { count: IS_MOBILE ? 24000 : 42000, treeHeight: 23, treeRadius: 9.2 },
             snow: { count: 480, speed: 0.9 },
             camera: { z: 52 }
         };
@@ -693,13 +705,16 @@ h1 { word-break: break-word; }
             PERF = createPerf({
                 apply: function (spec) {
                     const pr = Math.min(window.devicePixelRatio || 1, spec.pixelRatioCap);
+                    if (bloomPassRef) {
+                        bloomPassRef.enabled = spec.bloom;
+                        bloomPassRef.__scale = spec.bloomScale;
+                    }
                     if (renderer) {
                         renderer.setPixelRatio(pr);
                         renderer.setSize(window.innerWidth, window.innerHeight);
                     }
                     if (composer) {
                         composer.setPixelRatio(pr);
-                        composer.setSize(window.innerWidth, window.innerHeight);
                     }
                     // 粒子：按比例截断绘制范围，不重建几何体
                     if (treeField && treeField.points) {
@@ -712,10 +727,6 @@ h1 { word-break: break-word; }
                     TREE_UNIFORMS.uPixelRatio.value = pr;
 
                     // 泛光：可关可缩
-                    if (bloomPassRef) {
-                        bloomPassRef.enabled = spec.bloom;
-                        bloomPassRef.__scale = spec.bloomScale;
-                    }
 
                     // 雪花
                     snowCountActive = Math.max(60, Math.floor(CONFIG.snow.count * spec.snowRatio));
@@ -1837,6 +1848,7 @@ h1 { word-break: break-word; }
         // ---------- 主循环 ----------
         function animate() {
             requestAnimationFrame(animate);
+            if (document.hidden) return;
             const dt = Math.min(clock.getDelta(), 0.05);
             const t = clock.elapsedTime;
 
