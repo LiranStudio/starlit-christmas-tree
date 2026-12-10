@@ -209,6 +209,12 @@ h1 { word-break: break-word; }
         <div class="setup-container">
             <h2 style="margin-bottom: 30px; font-weight: 400; letter-spacing: 6px;">圣 诞 设 置</h2>
 
+            <div id="cinema-setup-group" class="setup-group" hidden>
+                <label for="cinema-setup" style="display:flex;align-items:center;justify-content:space-between;gap:12px;color:#efd9a8;font-size:14px;cursor:pointer">
+                    <span>电影光影模式</span><input id="cinema-setup" type="checkbox" style="width:21px;height:21px;accent-color:#d8b474;cursor:pointer">
+                </label>
+                <div style="font-size:12px;line-height:1.6;margin-top:6px;color:#b8b0a0">黑金礼堂、香槟金光影与奶白星芒。进入场景后仍可随时切换。</div>
+            </div>
             <div class="setup-group">
                 <label class="setup-label">祝福语</label>
                 <input type="text" id="greeting-input" class="setup-input" placeholder="Merry Christmas" value="Merry Christmas" maxlength="25">
@@ -285,6 +291,15 @@ h1 { word-break: break-word; }
     </div>
 
     <!-- WEBCAM -->
+    <div id="cinema-vignette" aria-hidden="true"></div>
+    <button id="cinema-toggle" type="button" hidden aria-pressed="false" title="切换标准光影与电影光影">电影模式 · 关</button>
+    <style>
+        #cinema-vignette { position:fixed; inset:0; z-index:3; pointer-events:none; opacity:0; background:radial-gradient(ellipse at 50% 48%, transparent 40%, rgba(2,5,15,.10) 69%, rgba(1,3,10,.40) 100%); }
+        #cinema-toggle { position:fixed; top:max(14px, env(safe-area-inset-top)); right:max(14px, env(safe-area-inset-right)); z-index:75; border:1px solid rgba(240,210,150,.28); border-radius:999px; background:rgba(7,11,21,.85); color:#dfd2b5; padding:9px 13px; font:12px/1.4 system-ui,sans-serif; cursor:pointer; min-height:40px; }
+        #cinema-toggle[aria-pressed="true"] { background:#262319; color:#ffe8b5; border-color:#b99c60; }
+        #cinema-toggle[hidden], #cinema-setup-group[hidden] { display:none!important; }
+        @media(max-width:640px) { #cinema-toggle { top:auto; right:auto; left:max(10px, env(safe-area-inset-left)); bottom:calc(54px + env(safe-area-inset-bottom)); min-height:40px; padding:7px 10px; font-size:11px; } }
+    </style>
     <div id="diag"></div>
     <div id="webcam-wrapper">
         <video id="webcam" autoplay muted playsinline webkit-playsinline style="display:block;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);"></video>
@@ -541,7 +556,15 @@ h1 { word-break: break-word; }
             const tier = q ? q.tier : 'medium';
             const mobile = q ? q.mobile : /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
             const level = ({ultra:4,high:3,medium:2,low:1,potato:0})[tier] ?? 2;
-            return mobile ? {count:[14,20,30,44,58][level],smoke:[0,0,12,24,40][level],max:[55,85,130,200,300][level],shells:[1,2,3,4,5][level],trail:[5,6,8,10,14][level]} : {count:[16,24,40,64,84][level],smoke:[0,8,32,64,100][level],max:[65,110,200,340,600][level],shells:[1,2,3,4,5][level],trail:[6,8,12,16,20][level]};
+            const base = mobile ? {count:[14,20,30,44,58][level],smoke:[0,0,12,24,40][level],max:[55,85,130,200,300][level],shells:[1,2,3,4,5][level],trail:[5,6,8,10,14][level]} : {count:[16,24,40,64,84][level],smoke:[0,8,32,64,100][level],max:[65,110,200,340,600][level],shells:[1,2,3,4,5][level],trail:[6,8,12,16,20][level]};
+            if (cinemaEnabled) {
+                base.count = Math.max(10, Math.round(base.count * 0.6));
+                base.smoke = 0;
+                base.max = Math.max(24, Math.floor(base.max * 0.5));
+                base.shells = Math.min(2, base.shells);
+                base.trail = Math.min(8, base.trail);
+            }
+            return base;
         }
         function addSmoke(x,y) { if (smokes.length < fwBudget().smoke) smokes.push(new Smoke(x,y)); }
         function addFireParticle(p) { if (particles.length < fwBudget().max) particles.push(p); }
@@ -654,7 +677,7 @@ h1 { word-break: break-word; }
 
         function triggerChapter3Fireworks() {
             const now = performance.now();
-            if (now-lastFireworkAt < 6000 || particles.length > fwBudget().max/2) return;
+            if (now-lastFireworkAt < (cinemaEnabled ? 14000 : 6000) || particles.length > fwBudget().max/2) return;
             lastFireworkAt = now;
             const budget = fwBudget();
             const cx = fwWidth/2, y = fwHeight*0.24, spread = fwWidth*0.58;
@@ -687,6 +710,43 @@ h1 { word-break: break-word; }
 
         let scene, camera, renderer, composer, mainGroup;
         let bloomPassRef = null;       // 画质调节需要改泛光通道
+        let cinemaEnabled = false, cinemaMix = 0;
+        let cinemaAmbient, cinemaKey, cinemaRim, cinemaGround, cinemaGroundCore;
+        let cinemaHazeWarm, cinemaHazeCool;
+        let standardSky, cinemaSky, standardGroundMap, cinemaGroundMap;
+        let cinemaSkyActive = false, cinemaLastVignette = -1;
+        const cinemaStars = [], cinemaNebula = [];
+        const cinemaPalette = {
+            ground: new THREE.Color(0xf1d49d), core: new THREE.Color(0xffefcf),
+            white: new THREE.Color(0xffffff),
+            star: new THREE.Color(0xfff8ea), starNormal: new THREE.Color(0xfff0b4),
+            haloOuter: new THREE.Color(0xffd69a), haloOuterNormal: new THREE.Color(0xffb84a),
+            haloInner: new THREE.Color(0xfff3d8), haloInnerNormal: new THREE.Color(0xfff0c8),
+            ribbon: new THREE.Color(0xffe1a6), ribbonNormal: new THREE.Color(0xffb251),
+            dots: new THREE.Color(0xfff0d4), dotsNormal: new THREE.Color(0xffe6a8),
+            glow: new THREE.Color(0xffc46c), glowNormal: new THREE.Color(0xff9f45),
+            cool: new THREE.Color(0xe9d4b0), coolNormal: new THREE.Color(0xffcf7a)
+        };
+        const cinemaButton = document.getElementById('cinema-toggle');
+        const cinemaSetup = document.getElementById('cinema-setup');
+        document.getElementById('cinema-setup-group').hidden = false;
+        const cinemaVignette = document.getElementById('cinema-vignette');
+        const cinemaStorageKey = 'starlit.gold.cinema';
+        {
+            try { cinemaEnabled = localStorage.getItem(cinemaStorageKey) === '1'; } catch (_) {}
+            const override = new URLSearchParams(location.search).get('cinema');
+            if (override === '1' || override === '0') cinemaEnabled = override === '1';
+        }
+        function setCinema(enabled, persist) {
+            cinemaEnabled = !!enabled;
+            cinemaSetup.checked = cinemaEnabled;
+            cinemaButton.setAttribute('aria-pressed', String(cinemaEnabled));
+            cinemaButton.textContent = '电影模式 · ' + (cinemaEnabled ? '开' : '关');
+            if (persist) { try { localStorage.setItem(cinemaStorageKey, cinemaEnabled ? '1' : '0'); } catch (_) {} }
+        }
+        setCinema(cinemaEnabled, false);
+        cinemaButton.addEventListener('click', () => setCinema(!cinemaEnabled, true));
+        cinemaSetup.addEventListener('change', () => setCinema(cinemaSetup.checked, true));
         let PERF = null;               // 自适应画质控制器
         let snowCountActive = 480;     // 当前实际参与运算的雪花数
         let clock = new THREE.Clock();
@@ -770,6 +830,8 @@ h1 { word-break: break-word; }
         window.resumeTreeScene = function () {
             if (sceneActive || !renderer || !PERF || window.__threeFailed) return;
             sceneActive = true;
+            cinemaButton.hidden = false;
+            cinemaMix = cinemaEnabled ? 1 : 0;
             resizeScene();
             PERF.start();
             clock.start();
@@ -829,6 +891,32 @@ h1 { word-break: break-word; }
             return t;
         }
 
+        // 电影空间仅使用一张静态 512px 背景贴图；散景与雾色烘焙在图中，
+        // 不创建独立前景粒子系统，不增加后处理或每帧 Canvas 运算。
+        function makeCinemaSkyTexture() {
+            const c = document.createElement('canvas');
+            const n = 512; c.width = n; c.height = n;
+            const ctx = c.getContext('2d');
+            const g = ctx.createLinearGradient(0,0,0,n);
+            [[0,'#080503'],[0.40,'#1a100b'],[0.72,'#23160e'],[1,'#0b0705']].forEach(v=>g.addColorStop(v[0],v[1]));
+            ctx.fillStyle=g; ctx.fillRect(0,0,n,n);
+            const glow=(x,y,r,color,mid)=>{
+                const rg=ctx.createRadialGradient(x*n,y*n,0,x*n,y*n,r*n);
+                rg.addColorStop(0,color); rg.addColorStop(.42,mid); rg.addColorStop(1,'rgba(0,0,0,0)');
+                ctx.fillStyle=rg; ctx.fillRect(0,0,n,n);
+            };
+            glow(.52,.46,.50,'rgba(117,72,34,.36)','rgba(74,40,17,.14)');
+            glow(.22,.64,.32,'rgba(105,57,28,.17)','rgba(64,32,14,.08)');
+            glow(.79,.36,.25,'rgba(123,80,38,.15)','rgba(69,39,18,.06)');
+            glow(.50,.79,.30,'rgba(121,92,61,.11)','rgba(69,64,79,.05)');
+            // 少量非对称、低亮度的虚化远景，树中央留白。
+            [[.12,.25,.032],[.88,.18,.022],[.16,.73,.049],[.85,.64,.039],[.76,.83,.018]].forEach(([x,y,r])=>
+                glow(x,y,r,'rgba(241,195,128,.12)','rgba(165,113,55,.045)'));
+            const tex=new THREE.CanvasTexture(c);
+            tex.colorSpace=THREE.SRGBColorSpace;
+            return tex;
+        }
+
         // ---------- 星空背景 ----------
         function createStarfield() {
             const layers = [
@@ -865,7 +953,9 @@ h1 { word-break: break-word; }
                     blending: THREE.AdditiveBlending, depthWrite: false,
                     sizeAttenuation: false, fog: false
                 });
-                scene.add(new THREE.Points(geo, mat));
+                const stars = new THREE.Points(geo, mat);
+                scene.add(stars);
+                cinemaStars.push({points:stars, count:L.n, opacity:L.op});
             });
         }
 
@@ -885,6 +975,7 @@ h1 { word-break: break-word; }
                 sp.position.set(b.x, b.y, b.z);
                 sp.scale.set(b.s, b.s, 1);
                 scene.add(sp);
+                cinemaNebula.push({sprite:sp, opacity:b.o});
             });
         }
 
@@ -893,6 +984,7 @@ h1 { word-break: break-word; }
             uTime: { value: 0 },
             uMorph: { value: 0 },
             uAlpha: { value: 1 },
+            uCinema: { value: 0 },
             uSizeScale: { value: 1 },
             uPixelRatio: { value: Math.min(window.devicePixelRatio, IS_MOBILE ? 1.6 : 2) }
         };
@@ -902,6 +994,7 @@ h1 { word-break: break-word; }
             uniform float uMorph;
             uniform float uSizeScale;
             uniform float uPixelRatio;
+            uniform float uCinema;
             attribute vec3 aPosScatter;
             attribute vec3 aColor;
             attribute float aSize;
@@ -931,7 +1024,23 @@ h1 { word-break: break-word; }
                 gl_PointSize = min(gl_PointSize, 40.0);
                 gl_Position = projectionMatrix * mv;
 
+                // 电影调色在顶点阶段完成，保留标准模式原色。利用相对位置塑形，
+                // 不增加粒子数、纹理采样、灯光计算或额外渲染通道。
                 vColor = aColor;
+                if (uCinema > 0.001) {
+                    float lum = dot(aColor, vec3(0.2126, 0.7152, 0.0722));
+                    float warm = smoothstep(0.08, 0.52, aColor.r - aColor.b);
+                    float side = smoothstep(-8.5, 8.5, mv.x);
+                    float height = smoothstep(-11.5, 11.5, position.y);
+                    float edge = smoothstep(0.1, 8.5, abs(mv.x));
+                    vec3 cold = mix(vec3(0.78,0.43,0.18), vec3(1.0,0.94,0.79), side);
+                    vec3 silver = mix(cold, vec3(1.0,0.83,0.55), warm * 0.78 * (1.0-edge*0.55));
+                    // 暗绿骨架仍保留一丝青色，较亮的粒子转为清透银蓝。
+                    vec3 graded = mix(aColor, silver * (0.18 + 0.82*lum), 0.65);
+                    graded *= (0.86 + height*0.21 + edge*0.13);
+                    vColor = mix(aColor, graded, uCinema*(1.0-m*0.48));
+                    gl_PointSize *= 1.0 - uCinema * 0.10 * (1.0-m);
+                }
             }
         `;
 
@@ -1195,6 +1304,7 @@ h1 { word-break: break-word; }
                     uSizeScale: TREE_UNIFORMS.uSizeScale,
                     uPixelRatio: TREE_UNIFORMS.uPixelRatio,
                     uAlpha: TREE_UNIFORMS.uAlpha,
+                    uCinema: TREE_UNIFORMS.uCinema,
                     uGain: { value: 0.66 }
                 };
 
@@ -1370,6 +1480,8 @@ h1 { word-break: break-word; }
             plane.rotation.x = -Math.PI / 2;
             plane.position.y = -H / 2 - 2.2;
             scene.add(plane);
+            cinemaGround = plane;
+            standardGroundMap = tex;
 
             // 再叠一层更紧、更亮的核心
             const core = new THREE.Mesh(
@@ -1382,6 +1494,89 @@ h1 { word-break: break-word; }
             core.rotation.x = -Math.PI / 2;
             core.position.y = -H / 2 - 2.1;
             scene.add(core);
+            cinemaGroundCore = core;
+            cinemaGroundMap = makeRadialTexture(128, [[0,'rgba(255,255,255,.94)'],[.23,'rgba(255,255,255,.48)'],[.55,'rgba(255,255,255,.12)'],[1,'rgba(255,255,255,0)']]);
+        }
+
+        // 柔光贴图模拟氛围雾：仅两个精灵，复用现有纹理，不是真体积光。
+        function createCinemaHaze() {
+            const make = (color, x, y, z, w, h) => {
+                const material = new THREE.SpriteMaterial({
+                    map: GLOW_TEX, color, transparent: true, opacity: 0,
+                    blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+                });
+                const sprite = new THREE.Sprite(material);
+                sprite.position.set(x,y,z);
+                sprite.scale.set(w,h,1);
+                sprite.visible = false;
+                scene.add(sprite);
+                return sprite;
+            };
+            cinemaHazeWarm = make(0xffc676, 1.5, -1.6, -17, 24, 34);
+            cinemaHazeCool = make(0xffe2b5, -3.0, 1.5, -22, 31, 39);
+        }
+
+        function updateCinema(dt, t, solid) {
+            const target = cinemaEnabled ? 1 : 0;
+            if (cinemaMix !== target) {
+                cinemaMix += (target - cinemaMix) * Math.min(1, dt * 5);
+                if (Math.abs(target - cinemaMix) < 0.002) cinemaMix = target;
+            }
+            const c = cinemaMix;
+            // 聚焦照片时不降低照片照明；散开时仍保留电影色调，但收起树心光。
+            const focus = STATE.mode === 'FOCUS';
+            const look = c * (focus ? 0.18 : 0.60 + 0.40*solid);
+            const lowQuality = PERF && (PERF.tier === 'low' || PERF.tier === 'potato');
+            const breath = 0.96 + 0.04*Math.sin(t*0.42);
+            TREE_UNIFORMS.uCinema.value = c;
+
+            // 切换贴图而不是增加背景层，低档仍有电影风格。
+            const skyOn = c >= 0.5;
+            if (skyOn !== cinemaSkyActive) {
+                cinemaSkyActive = skyOn;
+                scene.background = skyOn ? cinemaSky : standardSky;
+                cinemaGround.material.map = cinemaGroundCore.material.map = skyOn ? cinemaGroundMap : standardGroundMap;
+                cinemaStars.forEach(o => o.points.geometry.setDrawRange(0, skyOn ? Math.round(o.count*.62) : o.count));
+            }
+            cinemaStars.forEach(o => { o.points.material.opacity = o.opacity*(1-0.47*c); });
+            cinemaNebula.forEach(o => { o.sprite.material.opacity = o.opacity*(1-0.60*c); });
+
+            // 既有 Bloom pass，仅改变参数，不改变启用状态、尺寸或画质预算。
+            renderer.toneMappingExposure = 1.06 - 0.10*look;
+            bloomPassRef.threshold = 0.50 + 0.19*look;
+            bloomPassRef.strength = 0.72 - 0.10*look;
+            bloomPassRef.radius = 0.62 + 0.03*look;
+            cinemaAmbient.intensity = 1.15 - 0.18*look;
+            cinemaKey.intensity = 900 + 120*look;
+            cinemaRim.intensity = 420 + 160*look;
+
+            const p = cinemaPalette;
+            cinemaGround.material.color.copy(p.white).lerp(p.ground,c);
+            cinemaGroundCore.material.color.copy(p.white).lerp(p.core,c);
+            cinemaGround.material.opacity = 0.26 + 0.09*look;
+            cinemaGroundCore.material.opacity = 0.11 + 0.10*look;
+            if (cinemaHazeWarm && cinemaHazeCool) {
+                const fog = lowQuality || focus ? 0 : c * solid * breath;
+                cinemaHazeWarm.visible = cinemaHazeCool.visible = fog > 0.002;
+                cinemaHazeWarm.material.opacity = 0.23*fog;
+                cinemaHazeCool.material.opacity = 0.15*fog;
+            }
+            // 复用现有灯带、树芯、雪花和双层星芒，不新增任何物体。
+            ribbonTube.material.color.copy(p.ribbonNormal).lerp(p.ribbon,c);
+            ribbonDots.material.color.copy(p.dotsNormal).lerp(p.dots,c);
+            innerGlowSprite.material.color.copy(p.glowNormal).lerp(p.glow,c);
+            innerGlowSprite2.material.color.copy(p.coolNormal).lerp(p.cool,c);
+            starSprite.star.material.color.copy(p.starNormal).lerp(p.star,c);
+            starSprite.halo1.material.color.copy(p.haloOuterNormal).lerp(p.haloOuter,c);
+            starSprite.halo2.material.color.copy(p.haloInnerNormal).lerp(p.haloInner,c);
+            // 减少远景雪花的存在感，不修改性能控制器的实际粒子预算。
+            snowSystem.material.opacity = 0.32 - 0.17*c;
+            const vignette = Math.round(100*c*(focus ? 0.18 : 0.45+0.55*solid))/100;
+            if (vignette !== cinemaLastVignette) {
+                cinemaVignette.style.opacity = String(vignette);
+                cinemaLastVignette = vignette;
+            }
+            return c;
         }
 
         // ---------- 缓缓飘落的梦尘 ----------
@@ -1421,7 +1616,9 @@ h1 { word-break: break-word; }
         function initThree() {
             const container = document.getElementById('canvas-container');
             scene = new THREE.Scene();
-            scene.background = makeSkyTexture();
+            standardSky = makeSkyTexture();
+            scene.background = standardSky;
+            cinemaSky = makeCinemaSkyTexture();
             scene.fog = new THREE.FogExp2(0x05070f, 0.0045);
 
             camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 1200);
@@ -1457,14 +1654,17 @@ h1 { word-break: break-word; }
             bloomPassRef = bloomPass;
 
             // 光：粒子是自发光的，这里主要照顾照片（Standard 材质）
-            scene.add(new THREE.AmbientLight(0xffffff, 1.15));
+            cinemaAmbient = new THREE.AmbientLight(0xffffff, 1.15);
+            scene.add(cinemaAmbient);
             const keyWarm = new THREE.SpotLight(0xffd0a0, 900);
             keyWarm.position.set(26, 34, 38);
             keyWarm.angle = 0.6; keyWarm.penumbra = 0.7;
             scene.add(keyWarm);
+            cinemaKey = keyWarm;
             const rimCool = new THREE.SpotLight(0x88a8ff, 420);
             rimCool.position.set(-30, 18, -28);
             scene.add(rimCool);
+            cinemaRim = rimCool;
         }
 
         function createSceneContent() {
@@ -1474,6 +1674,7 @@ h1 { word-break: break-word; }
             createStarfield();
             createNebula();
             createGround();
+            createCinemaHaze();
 
             treeField = new TreeField(CONFIG.particles.count);
             mainGroup.add(treeField.points);
@@ -1631,7 +1832,7 @@ h1 { word-break: break-word; }
             });
 
             const onClick = (event) => {
-                if (!STATE.interactionEnabled || (event.target && event.target.closest && event.target.closest('#music-controls, #diag, #back-menu, #setup-screen'))) return;
+                if (!STATE.interactionEnabled || (event.target && event.target.closest && event.target.closest('#music-controls, #diag, #back-menu, #setup-screen, #cinema-toggle'))) return;
 
                 mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
                 mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
@@ -2129,11 +2330,13 @@ h1 { word-break: break-word; }
             const k = TREE_UNIFORMS.uMorph.value;   // 0 = 树，1 = 全散
             const solid = 1 - k;                    // 装饰件（星、灯带、内光）的存留度
             TREE_UNIFORMS.uAlpha.value = 1 - 0.06 * k;
+            const cinematic = (cinemaEnabled || cinemaMix > 0) ? updateCinema(dt,t,solid) : 0;
+            if (!cinemaEnabled && cinemaMix === 0 && TREE_UNIFORMS.uCinema.value !== 0) updateCinema(dt,t,solid);
 
-            if (ribbonTube) ribbonTube.material.opacity = 0.20 * solid;
-            if (ribbonDots) ribbonDots.material.opacity = 0.60 * solid;
-            if (innerGlowSprite) innerGlowSprite.material.opacity = 0.10 * solid;
-            if (innerGlowSprite2) innerGlowSprite2.material.opacity = 0.07 * solid;
+            if (ribbonTube) ribbonTube.material.opacity = (0.20+0.05*cinematic)*solid;
+            if (ribbonDots) ribbonDots.material.opacity = (0.60+0.09*cinematic)*solid;
+            if (innerGlowSprite) innerGlowSprite.material.opacity = (0.10+0.035*cinematic)*solid;
+            if (innerGlowSprite2) innerGlowSprite2.material.opacity = (0.07+0.015*cinematic)*solid;
             if (baubleGroup) {
                 baubleMats[0].opacity = solid;
                 baubleMats[1].opacity = solid;
@@ -2175,14 +2378,14 @@ h1 { word-break: break-word; }
             mainGroup.rotation.y = STATE.rotation.y;
 
             // 相机极轻的呼吸，制造"镜头活着"的梦幻感
-            camera.position.x = Math.sin(t * 0.17) * 0.7;
-            camera.position.y = 2 + Math.sin(t * 0.23) * 0.38;
+            camera.position.x = Math.sin(t * 0.17) * (0.7-0.28*cinematic);
+            camera.position.y = 2 + Math.sin(t * 0.23) * (0.38-0.14*cinematic);
 
             // 星星呼吸（散开时一起化掉，否则会剩一颗星悬在空中很出戏）
             if (starSprite) {
                 const pulse = 0.82 + 0.18 * Math.sin(t * 1.6);
-                starSprite.halo1.material.opacity = (0.085 * pulse + 0.05) * solid;
-                starSprite.halo2.material.opacity = (0.14 * pulse + 0.07) * solid;
+                starSprite.halo1.material.opacity = (0.085*pulse+0.05-0.015*cinematic)*solid;
+                starSprite.halo2.material.opacity = (0.14*pulse+0.07+0.085*cinematic)*solid;
                 const hs = 4.9 + Math.sin(t * 1.6) * 0.45;
                 starSprite.halo1.scale.set(hs, hs, 1);
                 starSprite.star.rotation.y = Math.sin(t * 0.45) * 0.13;
@@ -2202,7 +2405,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=perf9">← 换个版本</a>
+    <a id="back-menu" href="./?v=cinema11">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
@@ -2224,7 +2427,7 @@ h1 { word-break: break-word; }
                 if (!e.key || e.key.toLowerCase() !== 'h') return;
                 if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
                 hidden = !hidden;
-                ['ui-layer', 'diag', 'webcam-wrapper', 'back-menu', 'music-controls'].forEach(function (id) {
+                ['ui-layer', 'diag', 'webcam-wrapper', 'back-menu', 'music-controls', 'cinema-toggle'].forEach(function (id) {
                     var el = document.getElementById(id);
                     if (el) el.style.visibility = hidden ? 'hidden' : '';
                 });
