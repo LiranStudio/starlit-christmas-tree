@@ -1,0 +1,26 @@
+内置音乐 / Built-in music
+
+Audio files copied byte-for-byte from https://github.com/mayerwin/christmas-soundboard (see CREDITS.md). The source project reports trimming silence, loudness normalization and, for some sounds, shortening; no additional audio edits were made here. Third-party audio is under its individual license, not the project's Apache-2.0 license.
+
+平安夜 · 合唱版
+U.S. Army Band “Pershing’s Own” · 公共领域
+Original: https://commons.wikimedia.org/wiki/File:Silent_Night_(choral).ogg
+License: Public domain
+Source file: https://github.com/mayerwin/christmas-soundboard/blob/main/src/sounds/sfx/carols/silent-night-choir.mp3
+Git blob: eae9821b23627eefb0e86ee065951e283115ce7d
+
+We Wish You a Merry Christmas · 铃声版
+Alexander / Orange Free Sounds · CC BY 4.0
+Original: https://orangefreesounds.com/we-wish-you-a-merry-christmas-bells/
+License: https://creativecommons.org/licenses/by/4.0/
+Source file: https://github.com/mayerwin/christmas-soundboard/blob/main/src/sounds/sfx/carols/we-wish-you-a-merry-christmas-bells.mp3
+Git blob: 08b5c4464a76af8de5a43733271d9aaa5b7d7ce6
+
+圣诞颂歌 · 复古八音盒
+thulitt · CC0 1.0
+Original: https://freesound.org/people/thulitt/sounds/150026/
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Source file: https://github.com/mayerwin/christmas-soundboard/blob/main/src/sounds/music/christmas-carol-antique-music-box.mp3
+Git blob: f2626ef83f23651a4f51ff72af92488d5cc12e72
+
+Afterlight is linked separately as a recommended original track; its recording is not bundled.

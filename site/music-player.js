@@ -3,7 +3,26 @@
     'use strict';
     // Add only audio with permission to distribute, for example:
     // { title: 'Track', url: './music/track.mp3' }
-    const BUILTIN_TRACKS = [];
+    const BUILTIN_TRACKS = [
+    {
+        "title": "平安夜 · 合唱版",
+        "url": "./music/silent-night-choir.mp3",
+        "credit": "U.S. Army Band “Pershing’s Own” · 公共领域",
+        "source": "https://commons.wikimedia.org/wiki/File:Silent_Night_(choral).ogg"
+    },
+    {
+        "title": "We Wish You a Merry Christmas · 铃声版",
+        "url": "./music/we-wish-you-a-merry-christmas-bells.mp3",
+        "credit": "Alexander / Orange Free Sounds · CC BY 4.0",
+        "source": "https://orangefreesounds.com/we-wish-you-a-merry-christmas-bells/"
+    },
+    {
+        "title": "圣诞颂歌 · 复古八音盒",
+        "url": "./music/christmas-carol-antique-music-box.mp3",
+        "credit": "thulitt · CC0 1.0",
+        "source": "https://freesound.org/people/thulitt/sounds/150026/"
+    }
+];
     const byId = id => document.getElementById(id);
     const player = new Audio();
     player.preload = 'none';
@@ -51,6 +70,9 @@
         player.loop = byId('music-loop').checked;
     }
     function sourceChanged() {
+        const track = BUILTIN_TRACKS[Number(byId('music-track').value)];
+        const credit = byId('music-track-credit');
+        if (credit && track) { credit.textContent = track.credit; credit.href = track.source; }
         reset();
         try { status(source() ? '已选择音乐，可试听。' : '未选择音频，可直接开始。'); }
         catch (error) { status(error.message); }
