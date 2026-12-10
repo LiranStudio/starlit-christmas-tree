@@ -266,18 +266,6 @@ h1 { word-break: break-word; }
                 </details>
             </div>
 
-            <div class="setup-group">
-                <label class="setup-label" for="quality-select">画面质量</label>
-                <select id="quality-select" class="setup-input" style="width:100%;box-sizing:border-box;color-scheme:dark">
-                    <option value="auto" selected>自动 · 推荐（优先保持流畅）</option>
-                    <option value="ultra">超高清 · 手动锁定</option>
-                    <option value="high">高清 · 手动锁定</option>
-                    <option value="medium">均衡 · 手动锁定</option>
-                    <option value="low">流畅 · 手动锁定</option>
-                    <option value="potato">省电 · 手动锁定</option>
-                </select>
-                <div style="font-size:12px;opacity:.8;margin-top:5px">高性能手机可尝试高清或超高清；若掉帧，请切回自动。</div>
-            </div>
             <button type="button" class="action-btn" id="start-experience-btn" onclick="finishSetupAndReveal()">开 始</button>
         </div>
     </div>
@@ -657,6 +645,25 @@ h1 { word-break: break-word; }
                 || Math.min(window.innerWidth, window.innerHeight) < 620;
         })();
 
+        // Only the fourth homepage entry supplies these validated colors.
+        const customParams = new URLSearchParams(location.search);
+        const customHex = key => {
+            const value = customParams.get(key);
+            return /^#[0-9a-f]{6}$/i.test(value || '') ? value : null;
+        };
+        const CUSTOM = customParams.get('custom') === '1' ? {
+            tree: customHex('tree') || '#62d996',
+            lights: customHex('lights') || '#ffd08a',
+            star: customHex('star') || '#fff4cf'
+        } : null;
+        function customColor(key, fallback, white = 0, dark = 0) {
+            if (!CUSTOM) return fallback;
+            const c = new THREE.Color(CUSTOM[key]);
+            if (dark) c.multiplyScalar(1 - dark);
+            if (white) c.lerp(new THREE.Color(0xffffff), white);
+            return c;
+        }
+        if (CUSTOM) document.title = '自定义圣诞树 · 一树星光';
         const CONFIG = {
             particles: { count: IS_MOBILE ? 24000 : 42000, treeHeight: 23, treeRadius: 9.2 },
             snow: { count: 480, speed: 0.9 },
@@ -944,14 +951,14 @@ h1 { word-break: break-word; }
 
                 // 梦幻配色：绿是骨架，白/金是闪光，紫粉只做点缀
                 const PAL = {
-                    deep: 0x186b42,
-                    pine: 0x2ea06a,
-                    mid:  0x62d996,
-                    glow: 0xa8f0c4,
-                    warm: 0xfff7e2,
-                    gold: 0xffd08a,
-                    violet: 0xd2bbff,
-                    rose: 0xffb8d2
+                    deep: customColor('tree', 0x186b42, 0, 0.65),
+                    pine: customColor('tree', 0x2ea06a, 0, 0.30),
+                    mid:  customColor('tree', 0x62d996),
+                    glow: customColor('tree', 0xa8f0c4, 0.34),
+                    warm: customColor('lights', 0xfff7e2, 0.42),
+                    gold: customColor('lights', 0xffd08a),
+                    violet: customColor('lights', 0xd2bbff, 0.18),
+                    rose: customColor('star', 0xffb8d2, 0.2)
                 };
 
                 const pickColor = (nearSurface) => {
@@ -1093,9 +1100,9 @@ h1 { word-break: break-word; }
                 const y0 = -H / 2;
 
                 const P = [], S = [], C = [], Z = [], PH = [], DL = [];
-                const BRIGHT = new THREE.Color(0xffffff);
-                const SOFT   = new THREE.Color(0xcfe0ff);
-                const ACCENT = new THREE.Color(0xa9c8ff);
+                const BRIGHT = new THREE.Color(customColor('lights', 0xffffff, 0.55));
+                const SOFT   = new THREE.Color(customColor('lights', 0xcfe0ff, 0.2));
+                const ACCENT = new THREE.Color(customColor('lights', 0xa9c8ff));
 
                 const push = function (x, y, z, size, color, delay) {
                     P.push(x, y, z);
@@ -1199,14 +1206,14 @@ h1 { word-break: break-word; }
                 depth: 0.22, bevelEnabled: false
             });
             geo.center();
-            const mat = new THREE.MeshBasicMaterial({ color: 0xfff4cf, fog: false, transparent: true, opacity: 1 });
+            const mat = new THREE.MeshBasicMaterial({ color: customColor('star', 0xfff4cf, 0.12), fog: false, transparent: true, opacity: 1 });
             const star = new THREE.Mesh(geo, mat);
             star.position.set(0, y, 0);
             mainGroup.add(star);
 
             // 双层光晕
             const halo1 = new THREE.Sprite(new THREE.SpriteMaterial({
-                map: GLOW_TEX, color: 0xffe0a0, transparent: true, opacity: 0.20,
+                map: GLOW_TEX, color: customColor('star', 0xffe0a0), transparent: true, opacity: 0.20,
                 blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false
             }));
             halo1.position.copy(star.position);
@@ -1214,7 +1221,7 @@ h1 { word-break: break-word; }
             mainGroup.add(halo1);
 
             const halo2 = new THREE.Sprite(new THREE.SpriteMaterial({
-                map: GLOW_TEX, color: 0xfff6dc, transparent: true, opacity: 0.26,
+                map: GLOW_TEX, color: customColor('star', 0xfff6dc, 0.25), transparent: true, opacity: 0.26,
                 blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false
             }));
             halo2.position.copy(star.position);
@@ -1250,7 +1257,7 @@ h1 { word-break: break-word; }
             // 灯带本体：细管，加色发光
             const tubeGeo = new THREE.TubeGeometry(curve, 640, 0.034, 6, false);
             const tubeMat = new THREE.MeshBasicMaterial({
-                color: 0xffcf8a, transparent: true, opacity: 0.20,
+                color: customColor('lights', 0xffcf8a), transparent: true, opacity: 0.20,
                 blending: THREE.AdditiveBlending, depthWrite: false, fog: false
             });
             ribbonTube = new THREE.Mesh(tubeGeo, tubeMat);
@@ -1266,7 +1273,7 @@ h1 { word-break: break-word; }
             const dGeo = new THREE.BufferGeometry();
             dGeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
             const dMat = new THREE.PointsMaterial({
-                size: 0.30, map: GLOW_TEX, color: 0xfff6e0,
+                size: 0.30, map: GLOW_TEX, color: customColor('lights', 0xfff6e0, 0.2),
                 transparent: true, opacity: 0.60,
                 blending: THREE.AdditiveBlending, depthWrite: false, fog: false
             });
@@ -1408,7 +1415,7 @@ h1 { word-break: break-word; }
 
             // 树心透出的暖光：让整棵树"从里面亮起来"，而不是只有表皮在闪
             const innerGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-                map: GLOW_TEX, color: 0xffb877, transparent: true, opacity: 0.10,
+                map: GLOW_TEX, color: customColor('lights', 0xffb877), transparent: true, opacity: 0.10,
                 blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false
             }));
             innerGlow.position.set(0, -2.0, -2.5);
@@ -1417,7 +1424,7 @@ h1 { word-break: break-word; }
             innerGlowSprite = innerGlow;
 
             const innerGlowCool = new THREE.Sprite(new THREE.SpriteMaterial({
-                map: GLOW_TEX, color: 0x62c78a, transparent: true, opacity: 0.05,
+                map: GLOW_TEX, color: customColor('tree', 0x62c78a), transparent: true, opacity: 0.05,
                 blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false
             }));
             innerGlowCool.position.set(0, -2.0, -3.0);
@@ -1691,7 +1698,10 @@ h1 { word-break: break-word; }
         let candAction = null, candSince = 0;
         // 按时间防抖而非按帧数：识别频率变化时手感保持一致
         const STABLE_MS = 260;
-        const FOCUS_MS = 90;
+        const FOCUS_MS = 140;
+        const RELEASE_MS = 220;
+        let smoothPinch = null, pinchHeld = false, lastHandAt = 0;
+        let focusReady = true;
         let lastDetectAt = 0;
 
         function startPredict() {
@@ -1702,20 +1712,23 @@ h1 { word-break: break-word; }
 
         // 掌宽归一：手离镜头远近不影响判定
         function classifyGesture(lm) {
-            const d = function (a, b) { return Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y); };
+            const aspect = video && video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 1;
+            const d = function (a, b) { return Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y); };
             const palm = Math.max(d(0, 9), 1e-6);
             let extended = 0;
             [[8, 6], [12, 10], [16, 14], [20, 18]].forEach(function (pair) {
                 if (d(pair[0], 0) > d(pair[1], 0) * 1.22) extended++;
             });
-            const indexOpen = d(8, 0) > d(5, 0) * 1.10;
+            const indexOpen = d(8, 0) > d(5, 0) * 1.02 && d(8, 0) > d(6, 0) * 0.82;
             return { extended: extended, palm: palm, pinch: d(4, 8) / palm, indexOpen: indexOpen };
         }
 
         function decideAction(g) {
-            if (STATE.mode === 'FOCUS') return (g.pinch > 0.55) ? 'SCATTER' : null;
+            // 捏合/松开使用不同阈值，避免手指轻微抖动导致照片跳回。
+            if (STATE.mode === 'FOCUS') return g.pinch > 0.64 ? 'SCATTER' : null;
+            if (g.pinch > 0.64) focusReady = true;
             const hasPhoto = particleSystem.some(function (p) { return p.type === 'PHOTO'; });
-            if (g.pinch < 0.30 && g.indexOpen) return hasPhoto ? 'FOCUS' : null;
+            if (pinchHeld) return hasPhoto && focusReady ? 'FOCUS' : null;
             if (g.extended >= 4) return 'SCATTER';
             if (g.extended <= 1) return 'TREE';
             return null;
@@ -1742,6 +1755,11 @@ h1 { word-break: break-word; }
                         if (hits.length > 0) {
                             const lm = hits[0];
                             const g = classifyGesture(lm);
+                            if (now - lastHandAt > 350) { smoothPinch = null; pinchHeld = false; candAction = null; candSince = 0; }
+                            lastHandAt = now;
+                            smoothPinch = smoothPinch === null ? g.pinch : smoothPinch * 0.45 + g.pinch * 0.55;
+                            g.pinch = smoothPinch;
+                            pinchHeld = pinchHeld ? g.pinch < 0.48 : (g.pinch < 0.36 && g.indexOpen);
                             DIAG.hand = true; DIAG.ext = g.extended; DIAG.pinch = g.pinch.toFixed(2);
                             STATE.hand.detected = true;
                             STATE.hand.x = (lm[9].x - 0.5) * 2;
@@ -1755,12 +1773,13 @@ h1 { word-break: break-word; }
                                     candAction = act;
                                     candSince = now;
                                 }
-                                const need = (act === 'FOCUS') ? FOCUS_MS : STABLE_MS;
+                                const need = act === 'FOCUS' ? FOCUS_MS : (STATE.mode === 'FOCUS' && act === 'SCATTER' ? RELEASE_MS : STABLE_MS);
                                 if (act && (now - candSince) >= need) {
                                     if (act === 'FOCUS') {
                                         const photos = particleSystem.filter(p => p.type === 'PHOTO');
                                         if (photos.length > 0) {
                                             STATE.mode = 'FOCUS';
+                                            focusReady = false;
                                             STATE.photoIndex = (STATE.photoIndex + 1) % photos.length;
                                             STATE.focusTarget = photos[STATE.photoIndex].mesh;
                                         }
@@ -1773,6 +1792,7 @@ h1 { word-break: break-word; }
                         } else {
                             DIAG.hand = false;
                             STATE.hand.detected = false;
+                            smoothPinch = null; pinchHeld = false; lastHandAt = 0;
                             candAction = null; candSince = 0;
                         }
                     }
