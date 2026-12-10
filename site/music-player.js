@@ -135,8 +135,7 @@
     function pause() { attempt++; clearWatch(); player.pause(); status('音乐已暂停。'); syncButtons(); }
     function stop() {
         reset();
-        started = false;
-        byId('music-controls').hidden = true;
+        // Keep controls available if the browser restores this scene from history.
         status('音乐已停止。');
     }
     function toggle() { if (player.paused) play(); else pause(); }
