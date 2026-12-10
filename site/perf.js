@@ -156,12 +156,13 @@ export function createPerf(options) {
     state.avgGap = avg;
     state.fps = 1000 / avg;
 
-    if (state.locked || (options.canAdapt && !options.canAdapt())) { slowWindows = 0; fastWindows = 0; return; }
+    if (state.locked) return;
+    const stableScene = !options.canAdapt || options.canAdapt();
 
     if (avg > DOWN_MS) {
       fastWindows = 0;
       slowWindows++;
-      if (slowWindows >= 2 || avg > 55) {
+      if ((stableScene && slowWindows >= 2) || avg > 55 || slowWindows >= 4) {
         // 连续两个窗口掉帧 → 降档，并记住当前档升不上去
         state.failedUp[state.tier] = true;
         if (stepDown('slow')) slowWindows = 0;
@@ -169,7 +170,7 @@ export function createPerf(options) {
       }
     } else {
       slowWindows = 0;
-      if (avg < UP_MS) {
+      if (stableScene && avg < UP_MS) {
         fastWindows++;
         if (fastWindows >= UP_WINDOWS) {
           fastWindows = 0;
