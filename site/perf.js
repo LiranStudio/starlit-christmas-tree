@@ -21,10 +21,10 @@ export const TIERS = ['ultra', 'high', 'medium', 'low', 'potato'];
    detectHz       手势识别频率（次/秒），越低越省
 */
 export const SPEC = {
-  ultra:  { particleRatio: 1.00, pixelRatioCap: 2.00, bloomScale: 1.00, bloom: true,  snowRatio: 1.00, detectHz: 30 },
-  high:   { particleRatio: 0.70, pixelRatioCap: 1.50, bloomScale: 0.50, bloom: true,  snowRatio: 0.80, detectHz: 20 },
-  medium: { particleRatio: 0.48, pixelRatioCap: 1.25, bloomScale: 0.50, bloom: true,  snowRatio: 0.60, detectHz: 15 },
-  low:    { particleRatio: 0.30, pixelRatioCap: 1.00, bloomScale: 0.35, bloom: true,  snowRatio: 0.45, detectHz: 12 },
+  ultra:  { particleRatio: 1.00, pixelRatioCap: 2.50, bloomScale: 0.45, bloom: true,  snowRatio: 1.00, detectHz: 24 },
+  high:   { particleRatio: 0.80, pixelRatioCap: 1.85, bloomScale: 0.35, bloom: true,  snowRatio: 0.80, detectHz: 18 },
+  medium: { particleRatio: 0.55, pixelRatioCap: 1.50, bloomScale: 0.30, bloom: true,  snowRatio: 0.60, detectHz: 15 },
+  low:    { particleRatio: 0.35, pixelRatioCap: 1.00, bloomScale: 0.25, bloom: true,  snowRatio: 0.45, detectHz: 12 },
   potato: { particleRatio: 0.16, pixelRatioCap: 0.75, bloomScale: 0.25, bloom: false, snowRatio: 0.30, detectHz: 8 }
 };
 
@@ -33,7 +33,7 @@ export const SPEC = {
 function guessTier() {
   // 网址显式指定优先：?q=high
   const q = new URLSearchParams(location.search).get('q');
-  if (q && SPEC[q]) return { tier: q, locked: true };
+  if (q && TIERS.includes(q)) return { tier: q, locked: true };
 
   const ua = navigator.userAgent || '';
   const mobile = /Android|iPhone|iPad|iPod|HarmonyOS|Mobile/i.test(ua)
@@ -56,8 +56,9 @@ function guessTier() {
   const integrated = /intel\(r\) (hd|uhd) graphics|mali|adreno|powervr|apple a\d|videocore/i.test(gpu);
 
   let tier;
+  const fastMobile = /adreno[^0-9]*(?:7[3-9]\d|8\d\d)|apple\s+a(?:1[6-9]|2\d)|mali[- ]?g(?:7[12]0|7[12]5)|immortalis/i.test(gpu);
   if (weak) tier = 'potato';
-  else if (mobile) tier = 'medium';
+  else if (mobile) tier = fastMobile ? 'high' : 'medium';
   else if (integrated) tier = 'medium';
   else tier = 'high';
 
@@ -84,8 +85,8 @@ export function createPerf(options) {
 
   const WARMUP_FRAMES = 50;               // 切换后跳过这么多帧再统计
   const WINDOW_FRAMES = 45;               // 每个统计窗口的帧数
-  const DOWN_MS = 23.0;                   // 平均帧间隔超过它算掉帧（约 <43fps）
-  const UP_MS = 13.0;                     // 低于它才算有明显余量
+  const DOWN_MS = 21.0;                   // 平均帧间隔超过它算掉帧（约 <48fps）
+  const UP_MS = 18.0;                     // 允许稳定 60Hz 的浏览器尝试升档
   const UP_WINDOWS = 6;                   // 连续多少个窗口流畅才尝试升档
   const MAX_UPGRADES = 2;
 
@@ -202,7 +203,12 @@ export function createPerf(options) {
     return state.tier;
   }
 
-  function unlock() { state.locked = false; }
+  function unlock() {
+    state.locked = false;
+    state.failedUp = {};
+    upgrades = 0; slowWindows = 0; fastWindows = 0;
+    gaps = []; warmup = WARMUP_FRAMES;
+  }
 
   // 立刻应用初始档位
   try { apply(SPEC[state.tier], state.tier, null); }
@@ -212,7 +218,15 @@ export function createPerf(options) {
   state.unlock = unlock;
   state.start = start;
   state.stop = stop;
-  state.setTier = function (t) { state.locked = true; setTier(t, 'manual'); };
+  state.setTier = function (t) { if (TIERS.includes(t)) { state.locked = true; setTier(t, 'manual'); } };
+  const qualitySelect = document.getElementById('quality-select');
+  if (qualitySelect) {
+    qualitySelect.value = state.locked ? state.tier : 'auto';
+    qualitySelect.addEventListener('change', () => {
+      if (qualitySelect.value === 'auto') unlock();
+      else state.setTier(qualitySelect.value);
+    });
+  }
 
   // 供诊断面板 / 测量脚本读取
   window.__QUALITY__ = state;
