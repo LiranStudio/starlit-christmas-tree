@@ -313,7 +313,7 @@
             <article class="release-item">
                 <h3>星夜版 · 电影光影模式</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
-                <ul><li>星夜新增可即时切换的标准 / 电影光影，首次默认关闭，保存上次选择。</li><li>以粒子着色器模拟冷暖塑形，重新调校曝光、泛光和地面光池，并加入柔和雾光、镜头暗角与更克制的相机呼吸。</li><li>沿用自适应画质，不增加全屏后处理通道；流畅和省电档关闭额外雾光，照片聚焦时减弱效果。其他主题保持原样。</li></ul>
+                <ul><li>星夜新增可即时切换的标准 / 电影光影，首次默认关闭，保存上次选择；授权后的设置页及场景内均可切换。</li><li>以粒子着色器模拟冷暖塑形，重新调校曝光、泛光和地面光池，并加入柔和雾光、镜头暗角与更克制的相机呼吸。</li><li>沿用自适应画质，不增加全屏后处理通道；流畅和省电档关闭额外雾光，照片聚焦时减弱效果。其他主题保持原样。</li></ul>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/e67e5a5c55ff1d11db658659c60690ca9ea56abc" target="_blank" rel="noopener noreferrer">查看相关提交</a>
             </article>
             <article class="release-item">
@@ -425,7 +425,7 @@ const THEMES = [
     {
         id: 'dream',
         name: '星夜',
-        sub: '冷绿 · 星光',
+        sub: '冷绿 · 星光 · 可选电影光影',
         file: 'dream.html',
         accent: '#7fe0a6',
         glow: 'rgba(127, 224, 166, 0.20)',
@@ -537,6 +537,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
+    if (file === 'dream.html') url.searchParams.set('v', 'cinema2');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
