@@ -1720,7 +1720,7 @@ h1 { word-break: break-word; }
         }
 
         // ---------- 手势诊断面板 ----------
-        const DIAG = { hand: false, ext: 0, pinch: '—', model: '未启动', err: '', frames: 0, retry: false, detections: 0 };
+        const DIAG = { hand: false, ext: 0, thumb: false, pinch: '—', model: '未启动', err: '', frames: 0, retry: false, detections: 0 };
         window.__diag = DIAG;
         let diagVisible = true;
         function updateDiag() {
@@ -1737,7 +1737,8 @@ h1 { word-break: break-word; }
                 '视频帧　　' + (video && video.readyState >= 2 && !video.paused ? video.videoWidth + '×' + video.videoHeight : '等待画面') + '\n' +
                 '推理次数　' + DIAG.detections + '\n' +
                 '检测到手　' + (DIAG.hand ? '是' : '否') + '\n' +
-                '伸直手指　' + DIAG.ext + ' 根\n' +
+                '伸直手指　' + (DIAG.hand ? DIAG.ext + '/5 根' : '—') + '\n' +
+                '大拇指　　' + (DIAG.hand ? (DIAG.thumb ? '伸展' : '收拢') : '—') + '\n' +
                 '捏合比　　' + DIAG.pinch + '\n' +
                 '当前状态　' + STATE.mode + '\n' +
                 '画质档位　' + qualityLabel() +
@@ -1877,7 +1878,15 @@ h1 { word-break: break-word; }
                 if (d(pair[0], 0) > d(pair[1], 0) * 1.22) extended++;
             });
             const indexOpen = d(8, 0) > d(5, 0) * 1.02 && d(8, 0) > d(6, 0) * 0.82;
-            return { extended: extended, palm: palm, pinch: d(4, 8) / palm, indexOpen: indexOpen };
+            // 拇指独立使用 MCP(2)、IP(3)、TIP(4) 与食指根(5)。
+            // 关节夹角与掌宽归一的外展距离联合判断，不依赖左/右手或镜像方向。
+            const ax = (lm[2].x - lm[3].x) * aspect, ay = lm[2].y - lm[3].y;
+            const bx = (lm[4].x - lm[3].x) * aspect, by = lm[4].y - lm[3].y;
+            const cosIP = (ax * bx + ay * by) / Math.max(Math.hypot(ax, ay) * Math.hypot(bx, by), 1e-8);
+            const thumbOpen = cosIP < -0.45 && d(4, 5) > palm * 0.40 &&
+                d(4, 5) > d(3, 5) * 1.08 && d(4, 2) > d(3, 2) * 1.20;
+            // 四指计数继续用于兼容握拳/张掌动作；五指总数仅用于诊断。
+            return { extended: extended + Number(thumbOpen), fingers: extended, thumbOpen, palm: palm, pinch: d(4, 8) / palm, indexOpen: indexOpen };
         }
 
         function decideAction(g) {
@@ -1886,8 +1895,8 @@ h1 { word-break: break-word; }
             if (g.pinch > 0.64) focusReady = true;
             const hasPhoto = particleSystem.some(function (p) { return p.type === 'PHOTO'; });
             if (pinchHeld && hasPhoto && focusReady) return 'FOCUS';
-            if (g.extended >= 4) return 'SCATTER';
-            if (g.extended <= 1) return 'TREE';
+            if (g.fingers >= 4) return 'SCATTER';
+            if (g.fingers <= 1) return 'TREE';
             return null;
         }
 
@@ -1923,7 +1932,7 @@ h1 { word-break: break-word; }
                             smoothPinch = smoothPinch === null ? g.pinch : smoothPinch * 0.45 + g.pinch * 0.55;
                             g.pinch = smoothPinch;
                             pinchHeld = pinchHeld ? g.pinch < 0.48 : (g.pinch < 0.36 && g.indexOpen);
-                            DIAG.hand = true; DIAG.ext = g.extended; DIAG.pinch = g.pinch.toFixed(2);
+                            DIAG.hand = true; DIAG.ext = g.extended; DIAG.thumb = g.thumbOpen; DIAG.pinch = g.pinch.toFixed(2);
                             STATE.hand.detected = true;
                             STATE.hand.x = (lm[9].x - 0.5) * 2;
                             STATE.hand.y = (lm[9].y - 0.5) * 2;
@@ -1953,7 +1962,7 @@ h1 { word-break: break-word; }
                                 }
                             }
                         } else {
-                            DIAG.hand = false;
+                            DIAG.hand = false; DIAG.ext = 0; DIAG.thumb = false; DIAG.pinch = '—';
                             STATE.hand.detected = false;
                             smoothPinch = null; pinchHeld = false; lastHandAt = 0;
                             candAction = null; candSince = 0;
