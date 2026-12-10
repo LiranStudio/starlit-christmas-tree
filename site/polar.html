@@ -266,6 +266,12 @@ h1 { word-break: break-word; }
                 </details>
             </div>
 
+            <div id="camera-setup-check" class="setup-group" hidden style="margin-top:12px">
+                <label class="setup-label">摄像头兼容性</label>
+                <div id="camera-setup-status" role="status" style="font-size:12px;line-height:1.6;margin:5px 0">正在检查画面…</div>
+                <button id="camera-setup-play" type="button" class="file-btn" style="width:100%">手动启动摄像头画面</button>
+                <button id="camera-setup-reconnect" type="button" class="file-btn" style="width:100%;margin-top:6px">重新连接摄像头</button>
+            </div>
             <button type="button" class="action-btn" id="start-experience-btn" onclick="finishSetupAndReveal()">开 始</button>
         </div>
     </div>
@@ -324,7 +330,8 @@ h1 { word-break: break-word; }
 
         // --- PHASE 1: PRELOAD ON LOAD ---
         window.onload = () => {
-            if (window.startThreeEngine) window.startThreeEngine();
+            // 正常入口先启动摄像头，演示模式才立即创建 WebGL 场景。
+            if (DEMO && window.startThreeEngine) window.startThreeEngine();
 
             const status = document.getElementById('sys-status');
             const btn = document.getElementById('init-btn');
@@ -362,8 +369,11 @@ h1 { word-break: break-word; }
                 });
                 if (cameraPageLeaving) { releaseCameraStream(); return; }
                 isCameraReady = true;
-                status.innerText = "摄像头已授权，正在加载手势模型";
-                if (window.initMediaPipeModule) window.initMediaPipeModule(globalStream);
+                status.innerText = "摄像头已授权，正在验证画面…";
+                const ready = window.checkCameraStart ? await window.checkCameraStart(globalStream) : false;
+                if (cameraPageLeaving) return;
+                status.innerText = ready ? "摄像头画面已就绪，正在加载手势模型" : "摄像头已授权，可在设置中手动启动画面";
+                if (ready && window.initMediaPipeModule) window.initMediaPipeModule(globalStream);
             } catch (e) {
                 console.warn("Camera denied:", e);
                 isCameraReady = false;
@@ -476,6 +486,10 @@ h1 { word-break: break-word; }
 
         function finishSetupAndReveal() {
             if (photosPending > 0 || zipPending > 0) return;
+            // 直接在点击事件内播放，不等待音乐或 GPU 初始化。
+            if (window.resumeCameraPlayback) window.resumeCameraPlayback(true);
+            if (window.startThreeEngine) window.startThreeEngine();
+            if (window.__threeFailed) return;
             const greeting = document.getElementById('greeting-input').value.trim() || "Merry Christmas";
             document.getElementById('main-title').innerText = greeting;
 
@@ -485,12 +499,12 @@ h1 { word-break: break-word; }
 
             if (window.treeMusic) window.treeMusic.start();
 
-            if (window.resumeCameraPlayback) window.resumeCameraPlayback();
             if (window.resumeTreeScene) window.resumeTreeScene();
             const setupScreen = document.getElementById('setup-screen');
             setupScreen.style.opacity = 0;
             setTimeout(() => {
                 setupScreen.style.display = 'none';
+                document.getElementById('webcam-wrapper').style.zIndex = '50';
                 if (window.activateInteraction) window.activateInteraction();
                 if (isCameraReady) document.getElementById('webcam-wrapper').style.opacity = 0.85;
             }, 800);
@@ -697,6 +711,7 @@ h1 { word-break: break-word; }
         }
 
         window.startThreeEngine = function () {
+            if (PERF || window.__threeFailed) return;
             try {
             initThree();
             createSceneContent();
@@ -1741,10 +1756,14 @@ h1 { word-break: break-word; }
         function updateDiag() {
             const el = document.getElementById('diag');
             if (!el) return;
+            updateCameraSetup();
             if (!diagVisible) { el.style.display = 'none'; return; }
             el.style.display = 'block';
             retryHand.hidden = !DIAG.retry;
             retryHand.style.display = DIAG.retry ? 'block' : 'none';
+            const canManualPlay = !!globalStream && !cameraHasFrame() && !cameraReconnectBusy;
+            playHand.hidden = !canManualPlay;
+            playHand.style.display = canManualPlay ? 'block' : 'none';
             retryHand.textContent = handRetryReload ? '重新进入（CPU 模式）' : (cameraNeedsReconnect || !globalStream || !globalStream.getVideoTracks().some(t => t.readyState === 'live') ? '重新连接摄像头' : '重试手势识别');
             diagText.textContent =
                 '摄像头　　' + (isCameraReady ? (video && video.readyState >= 2 && video.videoWidth && !video.paused ? '画面已就绪' : '已授权 / 等待画面') : '未连接') + '\n' +
@@ -1783,6 +1802,18 @@ h1 { word-break: break-word; }
         let handInitBusy = false;
         let cameraNeedsReconnect = false, cameraReconnectBusy = false, cameraWaitSince = 0, cameraLastFrameAt = 0, cameraLastMediaTime = -1;
         let cameraRetryCount = 0, cameraPlayPending = null;
+        const cameraSetupCheck = document.getElementById('camera-setup-check');
+        const cameraSetupStatus = document.getElementById('camera-setup-status');
+        const cameraSetupPlay = document.getElementById('camera-setup-play');
+        const cameraSetupReconnect = document.getElementById('camera-setup-reconnect');
+        function cameraHasFrame() { return !!(video && video.readyState >= 2 && video.videoWidth > 0 && !video.paused); }
+        function updateCameraSetup() {
+            if (!cameraSetupCheck) return;
+            cameraSetupCheck.hidden = !globalStream && !cameraNeedsReconnect;
+            cameraSetupStatus.textContent = cameraHasFrame() ? '画面已就绪 · 可直接开始' : cameraReconnectBusy ? '正在重新连接，请观察右下角预览' : '若右下角没有画面，请点击手动启动；也可先使用触屏体验。';
+            cameraSetupPlay.disabled = !globalStream || cameraReconnectBusy;
+            cameraSetupReconnect.disabled = cameraReconnectBusy;
+        }
         const cameraDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
         async function waitForCameraFrames(el, timeout = 4500) {
             const start = performance.now();
@@ -1821,8 +1852,30 @@ h1 { word-break: break-word; }
                 await reconnectCamera();
             }
         });
+        const playHand = document.createElement('button');
+        playHand.type = 'button'; playHand.hidden = true;
+        playHand.style.cssText = retryHand.style.cssText;
+        playHand.textContent = '手动启动摄像头画面';
+        playHand.addEventListener('click', event => { event.stopPropagation(); manualCameraPlay(); });
         const diagPanel = document.getElementById('diag');
-        diagPanel.append(diagText, retryHand);
+        diagPanel.append(diagText, retryHand, playHand);
+        cameraSetupPlay.addEventListener('click', manualCameraPlay);
+        cameraSetupReconnect.addEventListener('click', reconnectCamera);
+        async function manualCameraPlay() {
+            if (!video || !video.srcObject || cameraReconnectBusy) return;
+            // 若视频报告播放中却没有元数据，重新触发播放，而非直接跳过。
+            if (!cameraHasFrame()) {
+                cameraWaitSince = performance.now();
+                cameraLastFrameAt = 0; cameraLastMediaTime = -1;
+                ensureCameraPlaying(true);
+                if (await waitForCameraFrames(video, 4000)) {
+                    cameraNeedsReconnect = false; DIAG.err = ''; DIAG.retry = false;
+                    if (!handLandmarker && !handInitBusy) window.initMediaPipeModule(globalStream);
+                    startPredict();
+                } else { cameraNeedsReconnect = true; DIAG.retry = true; DIAG.err = '手动播放仍未收到画面'; }
+            }
+            updateDiag();
+        }
 
         function bindCameraStream(stream, replaceElement = false) {
             const oldVideo = document.getElementById('webcam');
@@ -1836,12 +1889,17 @@ h1 { word-break: break-word; }
             video.muted = true;
             video.defaultMuted = true;
             video.playsInline = true;
-            document.getElementById('webcam-wrapper').style.opacity = 0.85;
+            const preview = document.getElementById('webcam-wrapper');
+            preview.style.opacity = 0.85;
+            preview.style.zIndex = sceneActive ? '50' : '220';
             video.setAttribute('autoplay','');
             video.setAttribute('muted','');
             video.setAttribute('playsinline','');
             video.setAttribute('webkit-playsinline','');
             video.srcObject = stream;
+            video.autoplay = true;
+            video.controls = false;
+            video.addEventListener('loadedmetadata', () => { if (video.srcObject === stream) ensureCameraPlaying(); }, {once:true});
             cameraWaitSince = performance.now();
             cameraLastFrameAt = 0; cameraLastMediaTime = -1;
             lastVideoTime = -1; lastDetectAt = 0;
@@ -1854,23 +1912,39 @@ h1 { word-break: break-word; }
             });
             ensureCameraPlaying();
         }
-        async function ensureCameraPlaying() {
-            if (!video || !video.srcObject || cameraPageLeaving || !video.paused) return;
+        function ensureCameraPlaying(force = false) {
+            if (!video || !video.srcObject || cameraPageLeaving) return Promise.resolve();
             const el = video, stream = el.srcObject;
-            if (cameraPlayPending && cameraPlayPending.el === el && cameraPlayPending.stream === stream) return cameraPlayPending.promise;
+            if (!force && !el.paused) return Promise.resolve();
+            if (!force && cameraPlayPending && cameraPlayPending.el === el && cameraPlayPending.stream === stream) return cameraPlayPending.promise;
             const pending = {el, stream, promise:null};
             cameraPlayPending = pending;
-            pending.promise = Promise.resolve().then(() => el.play()).catch(error => {
-                if (cameraPageLeaving || video !== el || el.srcObject !== stream) return;
+            let playResult;
+            try {
+                if (force && el.readyState === 0) el.pause();
+                playResult = el.play(); // 同步调用，保留真实点击事件的用户激活状态。
+            } catch (error) { playResult = Promise.reject(error); }
+            pending.promise = Promise.resolve(playResult).catch(error => {
+                if (cameraPageLeaving || video !== el || el.srcObject !== stream || cameraPlayPending !== pending) return;
                 cameraNeedsReconnect = true;
                 DIAG.err = '摄像头播放失败：' + String(error.message || error); DIAG.retry = true; updateDiag();
             }).finally(() => { if (cameraPlayPending === pending) cameraPlayPending = null; });
             return pending.promise;
         }
+        window.checkCameraStart = async function(stream) {
+            bindCameraStream(stream, true);
+            const ready = await waitForCameraFrames(video, 3500);
+            if (!ready) {
+                cameraNeedsReconnect = true; DIAG.err = '摄像头已授权但未收到画面'; DIAG.retry = true;
+            }
+            updateDiag();
+            return ready;
+        };
         window.resumeCameraPlayback = ensureCameraPlaying;
         async function reconnectCamera() {
             if (cameraReconnectBusy || cameraPageLeaving) return;
             cameraReconnectBusy = true;
+            if (sceneActive && PERF) PERF.stop();
             retryHand.disabled = true;
             DIAG.err = '正在释放旧摄像头…'; DIAG.retry = true; updateDiag();
             try {
@@ -1913,7 +1987,7 @@ h1 { word-break: break-word; }
                     DIAG.err = failure + '。可关闭其他摄像头网页，或改用 Chrome 测试。';
                     DIAG.retry = true;
                 }
-            } finally { cameraReconnectBusy = false; retryHand.disabled = false; updateDiag(); }
+            } finally { cameraReconnectBusy = false; retryHand.disabled = false; if (sceneActive && PERF && !cameraPageLeaving) PERF.start(); updateDiag(); }
         }
         window.cameraPageRestored = () => {
             if (!sceneActive) return;
@@ -2037,6 +2111,7 @@ h1 { word-break: break-word; }
                 // 首帧从未到达也必须触发超时，不能依赖已有推理次数。
                 if (video && video.readyState >= 2 && video.videoWidth && video.currentTime !== cameraLastMediaTime) {
                     cameraLastMediaTime = video.currentTime; cameraLastFrameAt = now;
+                    if (!handLandmarker && !handInitBusy && !handRetryReload && !cameraReconnectBusy && !DIAG.model.startsWith('加载失败') && globalStream) window.initMediaPipeModule(globalStream);
                     if (cameraNeedsReconnect && !cameraReconnectBusy && !video.paused) { cameraNeedsReconnect = false; DIAG.err = ''; DIAG.retry = false; }
                 }
                 if (globalStream && cameraWaitSince && !cameraReconnectBusy && now - (cameraLastFrameAt || cameraWaitSince) > 4000) {
@@ -2118,7 +2193,7 @@ h1 { word-break: break-word; }
         // ---------- 主循环 ----------
         function animate() {
             requestAnimationFrame(animate);
-            if (document.hidden) return;
+            if (document.hidden || cameraReconnectBusy) return;
             const dt = Math.min(clock.getDelta(), 0.05);
             const t = clock.elapsedTime;
 
@@ -2196,7 +2271,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=camera7">← 换个版本</a>
+    <a id="back-menu" href="./?v=compat8">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
