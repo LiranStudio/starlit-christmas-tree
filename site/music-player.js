@@ -27,6 +27,7 @@
         syncButtons();
     }
     function source() {
+        if (!byId('music-enabled').checked) return '';
         const mode = byId('music-source').value;
         if (mode === 'none') return '';
         if (mode === 'local') return localUrl;
@@ -53,6 +54,18 @@
         reset();
         try { status(source() ? '已选择音乐，可试听。' : '未选择音频，可直接开始。'); }
         catch (error) { status(error.message); }
+    }
+    function setEnabled() {
+        const enabled = byId('music-enabled').checked;
+        byId('music-enabled-label').textContent = enabled ? '开启' : '关闭';
+        byId('music-settings').hidden = !enabled;
+        if (!enabled) {
+            pause();
+            status('背景音乐已关闭。');
+            byId('music-controls').hidden = true;
+        } else {
+            sourceChanged();
+        }
     }
     function changeMode() {
         const mode = byId('music-source').value;
@@ -111,7 +124,7 @@
         const mode = byId('music-source').value;
         let configured = false;
         try { configured = !!source(); } catch (error) { status(error.message); }
-        byId('music-controls').hidden = mode === 'none' || (!configured && mode !== 'online');
+        byId('music-controls').hidden = !byId('music-enabled').checked || mode === 'none' || (!configured && mode !== 'online');
         if (configured) {
             if (player.paused) play(); else { settingsChanged(); syncButtons(); }
         }
@@ -120,7 +133,7 @@
     player.addEventListener('pause', syncButtons);
     player.addEventListener('ended', () => { if (!activeSrc) return; clearWatch(); status('音乐播放结束'); syncButtons(); });
     player.addEventListener('error', () => { if (!activeSrc || !player.error) return; clearWatch(); status('无法播放此音频，可能是链接、网络、格式或平台限制。'); syncButtons(); });
-    window.treeMusic = { changeMode, sourceChanged, selectFile, settingsChanged, preview:toggle, toggle, start };
+    window.treeMusic = { changeMode, sourceChanged, selectFile, settingsChanged, setEnabled, preview:toggle, toggle, start };
     // The script runs after the setup elements are present.
     const trackSelect = byId('music-track');
     if (BUILTIN_TRACKS.length) {
@@ -131,7 +144,7 @@
             opt.value = String(i); opt.textContent = track.title; trackSelect.append(opt);
         });
     }
-    settingsChanged(); changeMode();
+    settingsChanged(); changeMode(); setEnabled();
     window.addEventListener('pagehide', event => {
         if (!event.persisted && localUrl) URL.revokeObjectURL(localUrl);
     });

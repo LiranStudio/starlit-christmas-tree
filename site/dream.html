@@ -135,6 +135,19 @@ h1 { word-break: break-word; }
     #webcam-wrapper { width: 74px; height: 56px; bottom: 12px; right: 12px; }
 }
 </style>
+<style>
+/* The setup UI is opaque: do not composite a live WebGL scene behind it. */
+.fullscreen-overlay { box-sizing:border-box; backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
+#setup-screen { background: rgb(4,6,15); }
+#setup-screen .setup-container { box-sizing:border-box; width:min(100%,400px); max-width:100%; max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px); overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; touch-action:pan-y; -webkit-overflow-scrolling:touch; }
+#setup-screen { padding:16px; }
+#setup-screen .file-btn { transition:background-color .15s,color .15s; box-sizing:border-box; }
+#music-settings[hidden] { display:none!important; }
+@media (max-width:640px) {
+    #setup-screen .setup-container { box-shadow:0 0 18px rgba(110,170,255,.08); }
+    #setup-screen .action-btn { box-shadow:0 0 18px rgba(120,175,255,.25); }
+}
+</style>
 </head>
 <body>
     <script>
@@ -217,6 +230,10 @@ h1 { word-break: break-word; }
             <div class="setup-group">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
                     <span class="setup-label" style="margin:0">背景音乐（可选）</span>
+                    <label class="music-enable-switch" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;white-space:nowrap">
+                        <input type="checkbox" id="music-enabled" role="switch" checked aria-label="开启背景音乐" onchange="window.treeMusic.setEnabled()" style="width:18px;height:18px;margin:0;accent-color:#8fb6e5">
+                        <span id="music-enabled-label">开启</span>
+                    </label>
                     <a href="https://163cn.tv/bmXpIBEM" target="_blank" rel="noopener noreferrer" aria-label="查看推荐音乐 Afterlight，赵力冉，网易云音乐（外部链接）" title="推荐音乐 · Afterlight / 赵力冉" style="color:inherit;opacity:.76;font-size:12px;text-decoration:none;border-bottom:1px solid currentColor;padding:2px 0;white-space:nowrap">查看来源 ↗</a>
                 </div>
                 <details id="music-settings" style="margin-top:8px;border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:9px 11px">
@@ -453,6 +470,7 @@ h1 { word-break: break-word; }
 
             if (window.treeMusic) window.treeMusic.start();
 
+            if (window.resumeTreeScene) window.resumeTreeScene();
             const setupScreen = document.getElementById('setup-screen');
             setupScreen.style.opacity = 0;
             setTimeout(() => {
@@ -695,9 +713,7 @@ h1 { word-break: break-word; }
                     if (snowSystem) snowSystem.geometry.setDrawRange(0, snowCountActive);
                 }
             });
-            PERF.start();
-
-            animate();
+            // Defer continuous rendering and performance sampling until the setup screen closes.
             } catch (e) {
                 window.__threeFailed = String(e && e.message ? e.message : e);
                 showFatal(e);
@@ -708,10 +724,24 @@ h1 { word-break: break-word; }
             photos.forEach(photoData => { addPhotoParticle(photoData.src, photoData.aspect); });
         };
 
+        let sceneActive = false;
+        window.resumeTreeScene = function () {
+            if (sceneActive || !renderer || !PERF || window.__threeFailed) return;
+            sceneActive = true;
+            resizeScene();
+            PERF.start();
+            clock.start();
+            requestAnimationFrame(animate);
+            if (video) startPredict();
+        };
         window.activateInteraction = function () {
+            window.resumeTreeScene();
             setTimeout(() => { STATE.interactionEnabled = true; }, 1000);
         };
-        window.__demoActivate = function () { STATE.interactionEnabled = true; };
+        window.__demoActivate = function () {
+            window.resumeTreeScene();
+            STATE.interactionEnabled = true;
+        };
 
         // ---------- 程序化贴图 ----------
         function makeRadialTexture(size, stops) {
@@ -1488,8 +1518,7 @@ h1 { word-break: break-word; }
             STATE.focusTarget = null;
         }
 
-        function setupInteraction() {
-            window.addEventListener('resize', () => {
+        function resizeScene() {
                 camera.aspect = window.innerWidth / window.innerHeight;
                 camera.updateProjectionMatrix();
                 fitCamera();
@@ -1503,10 +1532,17 @@ h1 { word-break: break-word; }
                 composer.setSize(window.innerWidth, window.innerHeight);
                 TREE_UNIFORMS.uPixelRatio.value = pr;
                 resizeFireworks();
+        }
+
+        function setupInteraction() {
+            let resizeFrame = 0;
+            window.addEventListener('resize', () => {
+                if (!sceneActive || resizeFrame) return;
+                resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; resizeScene(); });
             });
 
             const onClick = (event) => {
-                if (!STATE.interactionEnabled) return;
+                if (!STATE.interactionEnabled || (event.target && event.target.closest && event.target.closest('#music-controls, #diag, #back-menu, #setup-screen'))) return;
 
                 mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
                 mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
@@ -1648,7 +1684,7 @@ h1 { word-break: break-word; }
         let lastDetectAt = 0;
 
         function startPredict() {
-            if (predictRunning) return;
+            if (!sceneActive || predictRunning) return;
             predictRunning = true;
             predictWebcam();
         }
@@ -1674,6 +1710,7 @@ h1 { word-break: break-word; }
             return null;
         }
 
+        let lastDiagAt = 0;
         async function predictWebcam() {
             try {
                 // 页面切到后台时不做识别，省电也省算力
@@ -1732,7 +1769,11 @@ h1 { word-break: break-word; }
             } catch (err) {
                 DIAG.err = String((err && err.message) ? err.message : err);
             } finally {
-                if (!document.hidden) { DIAG.frames++; updateDiag(); }
+                if (!document.hidden) {
+                    DIAG.frames++;
+                    const now = performance.now();
+                    if (now - lastDiagAt >= 250) { lastDiagAt = now; updateDiag(); }
+                }
                 requestAnimationFrame(predictWebcam);
             }
         }
