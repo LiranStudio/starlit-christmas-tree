@@ -746,18 +746,28 @@ h1 { word-break: break-word; }
             glow: new THREE.Color(0xffd39b), glowNormal: new THREE.Color(0xffb877),
             cool: new THREE.Color(0x7aaaff), coolNormal: new THREE.Color(0x62c78a)
         };
+        // 自定义电影模式从用户配色派生，标准材质颜色在建场后精确捕获。
+        if (CUSTOM) {
+            const tint = (key, amount) => new THREE.Color(CUSTOM[key]).lerp(new THREE.Color(0xffffff), amount);
+            Object.assign(cinemaPalette, {
+                ground:tint('tree',.32), core:tint('lights',.24),
+                star:tint('star',.18), haloOuter:tint('star',.10), haloInner:tint('star',.24),
+                ribbon:tint('lights',.12), dots:tint('lights',.18),
+                glow:tint('lights',.08), cool:tint('tree',.10)
+            });
+        }
         const cinemaButton = document.getElementById('cinema-toggle');
         const cinemaSetup = document.getElementById('cinema-setup');
-        document.getElementById('cinema-setup-group').hidden = !!CUSTOM;
+        document.getElementById('cinema-setup-group').hidden = false;
         const cinemaVignette = document.getElementById('cinema-vignette');
-        const cinemaStorageKey = 'starlit.dream.cinema';
-        if (!CUSTOM) {
+        const cinemaStorageKey = CUSTOM ? 'starlit.custom.cinema' : 'starlit.dream.cinema';
+        {
             try { cinemaEnabled = localStorage.getItem(cinemaStorageKey) === '1'; } catch (_) {}
             const override = customParams.get('cinema');
             if (override === '1' || override === '0') cinemaEnabled = override === '1';
         }
         function setCinema(enabled, persist) {
-            cinemaEnabled = !CUSTOM && !!enabled;
+            cinemaEnabled = !!enabled;
             cinemaSetup.checked = cinemaEnabled;
             cinemaButton.setAttribute('aria-pressed', String(cinemaEnabled));
             cinemaButton.textContent = '电影模式 · ' + (cinemaEnabled ? '开' : '关');
@@ -841,7 +851,7 @@ h1 { word-break: break-word; }
         window.resumeTreeScene = function () {
             if (sceneActive || !renderer || !PERF || window.__threeFailed) return;
             sceneActive = true;
-            cinemaButton.hidden = !!CUSTOM;
+            cinemaButton.hidden = false;
             cinemaMix = cinemaEnabled ? 1 : 0;
             resizeScene();
             PERF.start();
@@ -909,14 +919,14 @@ h1 { word-break: break-word; }
             const n = 512; c.width = n; c.height = n;
             const ctx = c.getContext('2d');
             const g = ctx.createLinearGradient(0,0,0,n);
-            [[0,'#040813'],[0.40,'#08152b'],[0.72,'#0b1b35'],[1,'#040a14']].forEach(v=>g.addColorStop(v[0],v[1]));
+            (CUSTOM ? [[0,'#05060c'],[0.40,'#10131e'],[0.72,'#151926'],[1,'#06080f']] : [[0,'#040813'],[0.40,'#08152b'],[0.72,'#0b1b35'],[1,'#040a14']]).forEach(v=>g.addColorStop(v[0],v[1]));
             ctx.fillStyle=g; ctx.fillRect(0,0,n,n);
             const glow=(x,y,r,color,mid)=>{
                 const rg=ctx.createRadialGradient(x*n,y*n,0,x*n,y*n,r*n);
                 rg.addColorStop(0,color); rg.addColorStop(.42,mid); rg.addColorStop(1,'rgba(0,0,0,0)');
                 ctx.fillStyle=rg; ctx.fillRect(0,0,n,n);
             };
-            glow(.52,.46,.50,'rgba(38,79,142,.36)','rgba(24,51,100,.14)');
+            glow(.52,.46,.50,CUSTOM?'rgba(85,85,100,.21)':'rgba(38,79,142,.36)',CUSTOM?'rgba(45,45,60,.09)':'rgba(24,51,100,.14)');
             glow(.22,.64,.32,'rgba(40,72,125,.17)','rgba(27,47,91,.08)');
             glow(.79,.36,.25,'rgba(41,75,128,.15)','rgba(25,42,80,.06)');
             glow(.50,.79,.30,'rgba(121,92,61,.11)','rgba(69,64,79,.05)');
@@ -996,6 +1006,7 @@ h1 { word-break: break-word; }
             uMorph: { value: 0 },
             uAlpha: { value: 1 },
             uCinema: { value: 0 },
+            uCinemaPreserve: { value: CUSTOM ? 1 : 0 },
             uSizeScale: { value: 1 },
             uPixelRatio: { value: Math.min(window.devicePixelRatio, IS_MOBILE ? 1.6 : 2) }
         };
@@ -1006,6 +1017,7 @@ h1 { word-break: break-word; }
             uniform float uSizeScale;
             uniform float uPixelRatio;
             uniform float uCinema;
+            uniform float uCinemaPreserve;
             attribute vec3 aPosScatter;
             attribute vec3 aColor;
             attribute float aSize;
@@ -1049,6 +1061,8 @@ h1 { word-break: break-word; }
                     // 暗绿骨架仍保留一丝青色，较亮的粒子转为清透银蓝。
                     vec3 graded = mix(aColor, silver * (0.18 + 0.82*lum), 0.76);
                     graded *= (0.86 + height*0.21 + edge*0.13);
+                    // 自定义保留原色相，仅调整相对亮度与轮廓。
+                    graded = mix(graded, aColor*(0.86+height*0.21+edge*0.13), uCinemaPreserve);
                     vColor = mix(aColor, graded, uCinema*(1.0-m*0.48));
                     gl_PointSize *= 1.0 - uCinema * 0.10 * (1.0-m);
                 }
@@ -1313,6 +1327,7 @@ h1 { word-break: break-word; }
                     uPixelRatio: TREE_UNIFORMS.uPixelRatio,
                     uAlpha: TREE_UNIFORMS.uAlpha,
                     uCinema: TREE_UNIFORMS.uCinema,
+                    uCinemaPreserve: TREE_UNIFORMS.uCinemaPreserve,
                     uGain: { value: 0.66 }
                 };
 
@@ -1463,7 +1478,7 @@ h1 { word-break: break-word; }
             core.position.y = -H / 2 - 2.1;
             scene.add(core);
             cinemaGroundCore = core;
-            if (!CUSTOM) cinemaGroundMap = makeRadialTexture(128, [
+            cinemaGroundMap = makeRadialTexture(128, [
                 [0,'rgba(255,255,255,.94)'],[.23,'rgba(255,255,255,.48)'],
                 [.55,'rgba(255,255,255,.12)'],[1,'rgba(255,255,255,0)']
             ]);
@@ -1471,7 +1486,6 @@ h1 { word-break: break-word; }
 
         // 柔光贴图模拟氛围雾：仅两个精灵，复用现有纹理，不是真体积光。
         function createCinemaHaze() {
-            if (CUSTOM) return;
             const make = (color, x, y, z, w, h) => {
                 const material = new THREE.SpriteMaterial({
                     map: GLOW_TEX, color, transparent: true, opacity: 0,
@@ -1484,8 +1498,8 @@ h1 { word-break: break-word; }
                 scene.add(sprite);
                 return sprite;
             };
-            cinemaHazeWarm = make(0xffcd91, 1.4, -1.8, -17, 23, 33);
-            cinemaHazeCool = make(0x79b5ff, -3.5, 1.6, -23, 34, 42);
+            cinemaHazeWarm = make(CUSTOM ? new THREE.Color(CUSTOM.lights).lerp(new THREE.Color(0xffffff),0.20) : 0xffcd91, 1.4, -1.8, -17, 23, 33);
+            cinemaHazeCool = make(CUSTOM ? new THREE.Color(CUSTOM.tree).lerp(new THREE.Color(0xffffff),0.16) : 0x79b5ff, -3.5, 1.6, -23, 34, 42);
         }
 
         function updateCinema(dt, t, solid) {
@@ -1590,7 +1604,7 @@ h1 { word-break: break-word; }
             scene = new THREE.Scene();
             standardSky = makeSkyTexture();
             scene.background = standardSky;
-            if (!CUSTOM) cinemaSky = makeCinemaSkyTexture();
+            cinemaSky = makeCinemaSkyTexture();
             scene.fog = new THREE.FogExp2(0x05070f, 0.0045);
 
             camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 1200);
@@ -1682,6 +1696,16 @@ h1 { word-break: break-word; }
             createRibbon();
             createTopStar(CONFIG.particles.treeHeight / 2 + 0.62);
             createSnow();
+            if (CUSTOM) {
+                const p=cinemaPalette;
+                p.ribbonNormal.copy(ribbonTube.material.color);
+                p.dotsNormal.copy(ribbonDots.material.color);
+                p.glowNormal.copy(innerGlowSprite.material.color);
+                p.coolNormal.copy(innerGlowSprite2.material.color);
+                p.starNormal.copy(starSprite.star.material.color);
+                p.haloOuterNormal.copy(starSprite.halo1.material.color);
+                p.haloInnerNormal.copy(starSprite.halo2.material.color);
+            }
         }
 
         // ---------- 照片 ----------
@@ -2298,8 +2322,8 @@ h1 { word-break: break-word; }
             const k = TREE_UNIFORMS.uMorph.value;   // 0 = 树，1 = 全散
             const solid = 1 - k;                    // 装饰件（星、灯带、内光）的存留度
             TREE_UNIFORMS.uAlpha.value = 1 - 0.06 * k;
-            const cinematic = !CUSTOM && (cinemaEnabled || cinemaMix > 0) ? updateCinema(dt, t, solid) : 0;
-            if (!CUSTOM && !cinemaEnabled && cinemaMix === 0 && TREE_UNIFORMS.uCinema.value !== 0) updateCinema(dt, t, solid);
+            const cinematic = (cinemaEnabled || cinemaMix > 0) ? updateCinema(dt, t, solid) : 0;
+            if (!cinemaEnabled && cinemaMix === 0 && TREE_UNIFORMS.uCinema.value !== 0) updateCinema(dt, t, solid);
 
             if (ribbonTube) ribbonTube.material.opacity = (0.20 + 0.05*cinematic) * solid;
             if (ribbonDots) ribbonDots.material.opacity = (0.60 + 0.09*cinematic) * solid;
@@ -2368,7 +2392,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=cinema10">← 换个版本</a>
+    <a id="back-menu" href="./?v=cinema11">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
