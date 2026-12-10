@@ -1735,6 +1735,7 @@ h1 { word-break: break-word; }
                 '伸直手指　' + (DIAG.hand ? DIAG.ext + '/5 根' : '—') + '\n' +
                 '大拇指　　' + (DIAG.hand ? (DIAG.thumb ? '伸展' : '收拢') : '—') + '\n' +
                 '捏合比　　' + DIAG.pinch + '\n' +
+                '捏合状态　' + (DIAG.hand ? (DIAG.grab ? '已捏合' : '未捏合') : '—') + '\n' +
                 '当前状态　' + STATE.mode + '\n' +
                 '画质档位　' + qualityLabel() +
                 (DIAG.err ? '\n错误　　　' + DIAG.err : '');
@@ -1888,9 +1889,10 @@ h1 { word-break: break-word; }
         let candAction = null, candSince = 0;
         // 按时间防抖而非按帧数：识别频率变化时手感保持一致
         const STABLE_MS = 260;
-        const FOCUS_MS = 140;
-        const RELEASE_MS = 220;
-        let smoothPinch = null, pinchHeld = false, lastHandAt = 0;
+        const FOCUS_MS = 120;
+        const RELEASE_MS = 180;
+        const PINCH_ENTER = 0.34, PINCH_HOLD = 0.48, PINCH_RELEASE = 0.58;
+        let smoothPinch = null, pinchHeld = false, thumbHeld = false, lastHandAt = 0;
         let focusReady = true;
         let lastDetectAt = 0;
 
@@ -1903,30 +1905,38 @@ h1 { word-break: break-word; }
         // 掌宽归一：手离镜头远近不影响判定
         function classifyGesture(lm) {
             const aspect = video && video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 1;
-            const d = function (a, b) { return Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y); };
-            const palm = Math.max(d(0, 9), 1e-6);
+            const v = (a,b) => [(lm[a].x-lm[b].x)*aspect, lm[a].y-lm[b].y];
+            const d = (a,b) => Math.hypot(...v(a,b));
+            const palm = Math.max(d(0,9),1e-6);
+            const width = Math.max(d(5,17), palm * 0.45);
             let extended = 0;
-            [[8, 6], [12, 10], [16, 14], [20, 18]].forEach(function (pair) {
-                if (d(pair[0], 0) > d(pair[1], 0) * 1.22) extended++;
+            [[8,6],[12,10],[16,14],[20,18]].forEach(([tip,pip]) => {
+                if (d(tip,0) > d(pip,0)*1.22) extended++;
             });
-            const indexOpen = d(8, 0) > d(5, 0) * 1.02 && d(8, 0) > d(6, 0) * 0.82;
-            // 拇指独立使用 MCP(2)、IP(3)、TIP(4) 与食指根(5)。
-            // 关节夹角与掌宽归一的外展距离联合判断，不依赖左/右手或镜像方向。
-            const ax = (lm[2].x - lm[3].x) * aspect, ay = lm[2].y - lm[3].y;
-            const bx = (lm[4].x - lm[3].x) * aspect, by = lm[4].y - lm[3].y;
-            const cosIP = (ax * bx + ay * by) / Math.max(Math.hypot(ax, ay) * Math.hypot(bx, by), 1e-8);
-            const thumbOpen = cosIP < -0.45 && d(4, 5) > palm * 0.40 &&
-                d(4, 5) > d(3, 5) * 1.08 && d(4, 2) > d(3, 2) * 1.20;
-            // 四指计数继续用于兼容握拳/张掌动作；五指总数仅用于诊断。
-            return { extended: extended + Number(thumbOpen), fingers: extended, thumbOpen, palm: palm, pinch: d(4, 8) / palm, indexOpen: indexOpen };
+            // 拇指自身骨段归一化，避免短拇指被固定距离误判。
+            const thumbLength = Math.max(d(2,3)+d(3,4),1e-6);
+            const thumbReach = d(2,4)/thumbLength;
+            // 小指根到食指根建立手掌横轴，兼容左右手、镜像。
+            const radial = v(5,17), radialLen = Math.max(Math.hypot(...radial),1e-6);
+            const thumbOffset = v(4,5);
+            const thumbSide = (thumbOffset[0]*radial[0]+thumbOffset[1]*radial[1])/radialLen/width;
+            const thumbScore = thumbSide + 0.12*(thumbReach-0.75);
+            const thumbOpen = thumbReach >= 0.68 && thumbScore >= -0.08;
+            // 捏合单独判断，不要求拇指伸展或食指完全伸直。
+            const indexLength = Math.max(d(5,6)+d(6,7)+d(7,8),1e-6);
+            const indexReach = d(5,8)/indexLength;
+            const pinchPose = d(8,0) >= d(5,0)*0.88 &&
+                (extended >= 2 ? indexReach >= 0.30 : indexReach >= 0.54 && d(8,5) >= width*0.35);
+            const pinch = d(4,8)/Math.max(palm,width*0.9);
+            return {extended:extended+Number(thumbOpen), fingers:extended, thumbOpen, thumbReach, thumbScore, pinch, pinchPose};
         }
 
         function decideAction(g) {
             // 捏合/松开使用不同阈值，避免手指轻微抖动导致照片跳回。
-            if (STATE.mode === 'FOCUS') return g.pinch > 0.64 ? 'SCATTER' : null;
-            if (g.pinch > 0.64) focusReady = true;
+            if (STATE.mode === 'FOCUS') return g.pinch > PINCH_RELEASE ? 'SCATTER' : null;
+            if (g.pinch > PINCH_RELEASE) focusReady = true;
             const hasPhoto = particleSystem.some(function (p) { return p.type === 'PHOTO'; });
-            if (pinchHeld && hasPhoto && focusReady) return 'FOCUS';
+            if (pinchHeld && hasPhoto) return focusReady ? 'FOCUS' : null;
             if (g.fingers >= 4) return 'SCATTER';
             if (g.fingers <= 1) return 'TREE';
             return null;
@@ -1968,12 +1978,13 @@ h1 { word-break: break-word; }
                         if (hits.length > 0) {
                             const lm = hits[0];
                             const g = classifyGesture(lm);
-                            if (now - lastHandAt > 1200) { smoothPinch = null; pinchHeld = false; candAction = null; candSince = 0; }
+                            if (now - lastHandAt > 1200) { smoothPinch = null; pinchHeld = false; thumbHeld = false; candAction = null; candSince = 0; }
                             lastHandAt = now;
                             smoothPinch = smoothPinch === null ? g.pinch : smoothPinch * 0.45 + g.pinch * 0.55;
                             g.pinch = smoothPinch;
-                            pinchHeld = pinchHeld ? g.pinch < 0.48 : (g.pinch < 0.36 && g.indexOpen);
-                            DIAG.hand = true; DIAG.ext = g.extended; DIAG.thumb = g.thumbOpen; DIAG.pinch = g.pinch.toFixed(2);
+                            thumbHeld = thumbHeld ? g.thumbReach >= 0.58 && g.thumbScore >= -0.19 : g.thumbOpen;
+                            pinchHeld = pinchHeld ? g.pinch < PINCH_HOLD : (g.pinch < PINCH_ENTER && g.pinchPose);
+                            DIAG.hand = true; DIAG.ext = g.fingers + Number(thumbHeld); DIAG.thumb = thumbHeld; DIAG.pinch = g.pinch.toFixed(2); DIAG.grab = pinchHeld;
                             STATE.hand.detected = true;
                             STATE.hand.x = (lm[9].x - 0.5) * 2;
                             STATE.hand.y = (lm[9].y - 0.5) * 2;
@@ -2005,7 +2016,7 @@ h1 { word-break: break-word; }
                         } else {
                             DIAG.hand = false; DIAG.ext = 0; DIAG.thumb = false; DIAG.pinch = '—';
                             STATE.hand.detected = false;
-                            smoothPinch = null; pinchHeld = false; lastHandAt = 0;
+                            smoothPinch = null; pinchHeld = false; thumbHeld = false; lastHandAt = 0; DIAG.grab = false;
                             candAction = null; candSince = 0;
                         }
                     }
@@ -2101,7 +2112,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=camera4">← 换个版本</a>
+    <a id="back-menu" href="./?v=gesture6">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
