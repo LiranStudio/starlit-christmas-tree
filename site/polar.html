@@ -486,6 +486,7 @@ h1 { word-break: break-word; }
 
         function finishSetupAndReveal() {
             if (photosPending > 0 || zipPending > 0) return;
+            if (document.getElementById('camera-setup-reconnect').disabled) return;
             // 直接在点击事件内播放，不等待音乐或 GPU 初始化。
             if (window.resumeCameraPlayback) window.resumeCameraPlayback(true);
             if (window.startThreeEngine) window.startThreeEngine();
@@ -1970,7 +1971,7 @@ h1 { word-break: break-word; }
                             recovered = true; cameraNeedsReconnect = false;
                             DIAG.err = ''; DIAG.retry = false;
                             startPredict();
-                            if (!handLandmarker && !handInitBusy) await window.initMediaPipeModule(stream);
+                            if (!handLandmarker && !handInitBusy) window.initMediaPipeModule(stream);
                             break;
                         }
                         const track = stream.getVideoTracks()[0];
