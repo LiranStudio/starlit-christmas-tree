@@ -215,11 +215,29 @@ h1 { word-break: break-word; }
             </div>
 
             <div class="setup-group">
-                <label class="setup-label">背景音乐</label>
-                <div class="file-input-wrapper">
-                    <button class="file-btn" id="music-btn" onclick="document.getElementById('music-input').click()">选择音频</button>
-                    <input type="file" id="music-input" accept="audio/*" style="display: none;" onchange="handleSetupFiles(this, 'music-btn')">
+                <label class="setup-label" for="music-source">背景音乐（可选）</label>
+                <select class="setup-input" id="music-source" style="width:100%;box-sizing:border-box;color-scheme:dark" onchange="window.treeMusic.changeMode()">
+                    <option value="none">不播放音乐</option>
+                    <option value="local" selected>本地音乐文件</option>
+                    <option value="online">在线音频链接</option>
+                    <option value="builtin" hidden disabled>内置音乐</option>
+                </select>
+                <div id="music-local" class="file-input-wrapper" style="margin-top:8px">
+                    <button type="button" class="file-btn" id="music-btn" onclick="document.getElementById('music-input').click()">选择音频</button>
+                    <input type="file" id="music-input" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac" style="display:none" onchange="window.treeMusic.selectFile(this)">
                 </div>
+                <div id="music-online" hidden style="margin-top:8px">
+                    <input type="url" id="music-url" class="setup-input" placeholder="https://…/music.mp3" autocomplete="off" style="width:100%;box-sizing:border-box" oninput="window.treeMusic.sourceChanged()">
+                    <div style="font-size:12px;line-height:1.5;margin-top:5px;opacity:.8">请输入公开可播放的 HTTPS 音频直链。网易云、QQ 音乐分享页不是音频直链。</div>
+                </div>
+                <div id="music-builtin" hidden style="margin-top:8px"><select id="music-track" class="setup-input" style="width:100%;color-scheme:dark" onchange="window.treeMusic.sourceChanged()"></select></div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px">
+                    <label for="music-volume" style="font-size:12px">音量 <span id="music-volume-label">50%</span></label>
+                    <input type="range" id="music-volume" min="0" max="100" value="50" style="flex:1;min-width:80px" oninput="window.treeMusic.settingsChanged()">
+                    <label style="font-size:12px;white-space:nowrap"><input type="checkbox" id="music-loop" checked onchange="window.treeMusic.settingsChanged()"> 循环</label>
+                </div>
+                <button type="button" class="file-btn" id="music-preview" style="margin-top:8px" onclick="window.treeMusic.preview()">试听音乐</button>
+                <div id="music-status" role="status" aria-live="polite" style="font-size:12px;line-height:1.5;margin-top:6px;opacity:.85;overflow-wrap:anywhere">未选择音频，可直接开始。</div>
             </div>
 
             <button type="button" class="action-btn" id="start-experience-btn" onclick="finishSetupAndReveal()">开 始</button>
@@ -241,11 +259,16 @@ h1 { word-break: break-word; }
         <canvas id="webcam-preview"></canvas>
     </div>
 
+    <div id="music-controls" hidden style="position:fixed;right:12px;bottom:100px;z-index:210;max-width:min(220px,60vw);padding:6px 9px;background:rgba(8,14,25,.72);border:1px solid rgba(255,255,255,.2);border-radius:10px;color:#dbe8f8;font:12px/1.5 system-ui,sans-serif">
+        <button id="music-toggle" type="button" style="background:transparent;border:0;color:inherit;font:inherit;cursor:pointer;padding:5px" onclick="window.treeMusic.toggle()">♫ 播放音乐</button>
+        <div id="music-live-status" role="status" style="font-size:11px;overflow-wrap:anywhere"></div>
+    </div>
+    <style>#music-controls[hidden], #music-preview[hidden], #music-local[hidden], #music-online[hidden], #music-builtin[hidden]{display:none!important} #music-btn{overflow-wrap:anywhere;white-space:normal} #setup-screen .setup-container{box-sizing:border-box;max-width:100%;max-height:86vh;max-height:86dvh;overflow-y:auto}</style>
     <script src="./photo-zip.js"></script>
+    <script src="./music-player.js"></script>
     <script>
         // --- GLOBAL VARIABLES ---
         let userPhotos = [];
-        let userAudio = null;
         let isCameraReady = false;
         let globalStream = null;
         // ?demo=1 跳过授权与设置页，直接看画面（调试 / 截图用）
@@ -361,13 +384,6 @@ h1 { word-break: break-word; }
         function handleSetupFiles(input, btnId) {
             const files = Array.from(input.files || []);
             if (!files.length) return;
-            if (btnId === 'music-btn') {
-                userAudio = files[0];
-                const btn = document.getElementById(btnId);
-                btn.classList.add('selected');
-                btn.textContent = '已选 1 个文件';
-                return;
-            }
             if (btnId !== 'photo-btn') return;
             // Clear only the picker, not the accumulated photos.
             input.value = '';
@@ -427,13 +443,7 @@ h1 { word-break: break-word; }
                 window.addPhotosToRunningScene(userPhotos);
             }
 
-            if (userAudio) {
-                const audioUrl = URL.createObjectURL(userAudio);
-                const audio = new Audio(audioUrl);
-                audio.loop = true;
-                audio.volume = 0.5;
-                audio.play().catch(e => console.log("Audio play failed:", e));
-            }
+            if (window.treeMusic) window.treeMusic.start();
 
             const setupScreen = document.getElementById('setup-screen');
             setupScreen.style.opacity = 0;
@@ -1876,7 +1886,7 @@ h1 { word-break: break-word; }
                 if (!e.key || e.key.toLowerCase() !== 'h') return;
                 if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
                 hidden = !hidden;
-                ['ui-layer', 'diag', 'webcam-wrapper', 'back-menu'].forEach(function (id) {
+                ['ui-layer', 'diag', 'webcam-wrapper', 'back-menu', 'music-controls'].forEach(function (id) {
                     var el = document.getElementById(id);
                     if (el) el.style.visibility = hidden ? 'hidden' : '';
                 });
