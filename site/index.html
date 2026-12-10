@@ -129,7 +129,11 @@
     .card:hover::after, .card:focus-visible::after { opacity: 1; }
 
     .art { width: 116px; height: 138px; display: block; }
-    .art circle { animation: tw 3.4s ease-in-out infinite; }
+    .art circle:nth-of-type(8n) { animation: tw 3.4s ease-in-out infinite; }
+    @media (pointer: coarse), (prefers-reduced-motion: reduce) {
+        .art circle { animation: none; }
+        .card:hover { transform: none; }
+    }
     @keyframes tw { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
 
     .name {
