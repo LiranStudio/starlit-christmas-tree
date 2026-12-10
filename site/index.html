@@ -80,6 +80,21 @@
         display: flex; flex-wrap: wrap; gap: 10px;
     }
     .about-links:empty { display: none; }
+    .release-log { margin-top:15px; padding-top:14px; border-top:1px solid rgba(255,255,255,.07); }
+    .release-log summary { cursor:pointer; color:#e3c58c; font-size:13px; letter-spacing:1px; list-style:none; display:flex; justify-content:space-between; align-items:center; gap:10px; min-height:32px; }
+    .release-log summary::-webkit-details-marker { display:none; }
+    .release-log summary::after { content:'＋'; font:16px system-ui; color:#9d8f76; }
+    .release-log[open] summary::after { content:'−'; }
+    .release-note { margin:10px 0 14px; color:#8d8578; font-size:12px; line-height:1.8; }
+    .release-item { border-left:1px solid #b99b6240; padding:0 0 17px 14px; margin-left:4px; position:relative; }
+    .release-item::before { content:''; position:absolute; left:-4px; top:5px; width:7px; height:7px; border-radius:50%; background:#bd9b61; }
+    .release-item:last-of-type { padding-bottom:0; }
+    .release-item h3 { font-size:14px; font-weight:500; margin:0 0 4px; color:#e6cfa7; letter-spacing:.5px; }
+    .release-date { font:11px/1.7 system-ui,sans-serif; color:#968a75; }
+    .release-item ul { margin:6px 0 0; padding-left:17px; color:#b9b0a0; font-size:13px; line-height:1.85; }
+    .release-item li+li { margin-top:3px; }
+    .release-source { display:inline-block; color:#b8a382; font-size:11px; margin-top:7px; text-decoration:underline; text-underline-offset:3px; }
+    @media(max-width:640px) { .release-item ul { font-size:12.5px; } }
     .about-links a {
         font-size: 12px; letter-spacing: 2px;
         color: #a9a294; text-decoration: none;
@@ -292,6 +307,52 @@
     <section class="about" id="about" hidden>
         <div class="about-label" id="about-label">关于</div>
         <p class="about-text" id="about-text"></p>
+        <details class="release-log">
+            <summary>更新日志 · 从初版到现在</summary>
+            <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
+            <article class="release-item">
+                <h3>自定义配色与交互升级</h3>
+                <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>新增第四种「自定义」圣诞树，独立选择树身粒子、灯带装饰、顶部星星颜色；支持实时小树预览、重置和保存配色。</li><li>将画面质量移到首页左上角，统一为自动、超高清、高清、均衡、流畅、省电六种模式，记住上次选择。</li><li>优化拇指与食指捏合抓取照片：加入坐标宽高比修正、距离平滑、抓取与释放双阈值及时间防抖，减少误触与照片意外退出。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/f8272350a65b51fbcf5755ec657ec82bafbf4a4e" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>移动端画质与音乐稳定性</h3>
+                <div class="release-date">2026.12.11 · 性能优化</div>
+                <ul><li>调整各档位粒子数量、像素比与泛光缓冲分辨率；识别高性能移动 GPU，优先尝试高清档，稳定 60Hz 时可尝试自动升档。</li><li>设置页面暂停连续 3D 渲染、帧率采样与手势推理，开始体验后恢复，降低设置与滚动阶段的负载。</li><li>完善音乐生命周期，退出树页面或切至后台时停止或暂停音乐；恢复缓存页面时保留手动播放控制。</li><li>移除《平安夜》合唱录音，保留两首授权内置音乐。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/7b3858db865a8bf9f34b502a4293ad7c9cb75946" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>背景音乐与作品展示</h3>
+                <div class="release-date">2026.12.11 · 功能扩展</div>
+                <ul><li>新增本地音频、公开 HTTPS 音频直链、内置歌单及无音乐模式；支持试听、音量、循环和场景内播放/暂停。</li><li>加入授权圣诞音乐，当前保留《We Wish You a Merry Christmas》铃声版和复古八音盒圣诞颂歌。</li><li>背景音乐开关默认开启，选择可播放音频后才有声音；自定义音乐设置默认折叠。</li><li>新增原创作品《Afterlight》网易云音乐来源入口，仅作外部作品推荐，不内置音频。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/5c2ac425289e66368e2d7e7c9f837f5a5fdc0d5a" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>照片导入与手势加载</h3>
+                <div class="release-date">2026.12.11 · 使用体验</div>
+                <ul><li>照片支持多选、分批追加导入；针对只能单选的移动端选择器，新增 ZIP 批量导入作为补充。</li><li>摄像头授权时并行准备手势模型与运行资源，复用浏览器缓存；移动端优先 CPU、桌面优先 GPU，失败可回退或重试。</li><li>完善诊断信息和加载失败恢复；保留鼠标、触屏作为无摄像头时的替代操作。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/a30477e851196f00c98639f824bf532bc8e9c7fa" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>个人主页、极夜蓝与自适应画质</h3>
+                <div class="release-date">2026.12.10 · 本分支初版</div>
+                <ul><li>加入「极夜蓝」深蓝银白配色，重新设计粒子、背景星云、挂饰、地面光池与烟花；保留「星夜」及「鎏金」。</li><li>为三个主题加入三条螺旋灯带与主干亮星，随树体聚散同步运动；移除视觉风格不统一的经典版与冰雪版。</li><li>建立五档自适应画质系统，按帧率动态调整粒子、像素比、泛光、雪花与识别频率；加入手动快捷键。</li><li>改造个人主页、主题卡片与小树预览布局；配置 GitHub Pages 静态入口，支持通过 HTTPS 网址访问。</li><li>页面后台暂停渲染与手势推理，使用基于时间的手势防抖，减少无效计算。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/702c519469e95c2633655c0e5256a82544a5257c" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>上游视觉重写与交互修复</h3>
+                <div class="release-date">2026.11 · 上游项目（非本分支原创）</div>
+                <ul><li>上游将 Three.js、MediaPipe WASM、手势模型与字体本地化，减少对外部 CDN 的依赖。</li><li>重写视觉层，加入「星夜」发光粒子杉树和「鎏金」立体挂饰版本；粒子聚散由 GPU 顶点着色器处理。</li><li>修复手势识别循环中断，加入掌宽归一、GPU 失败回退 CPU、诊断面板与 H 键沉浸模式。</li><li>建立统一主题入口，适配移动端取景、粒子数量和界面排版。</li></ul>
+                <a class="release-source" href="https://github.com/wangxj26/starlit-christmas-tree" target="_blank" rel="noopener noreferrer">查看上游项目</a>
+            </article>
+            <article class="release-item">
+                <h3>最初的手势圣诞树</h3>
+                <div class="release-date">2025.11.29 · 原始开源项目</div>
+                <ul><li>据上游开发日志，原作者使用 Gemini 3 生成初版 HTML 交互圣诞树，包含握拳聚合、张手散开、手掌控制视角、捏合照片等核心体验。</li><li>本项目沿用开源交互构想，在上游视觉与工程改造基础上继续开发，遵循 Apache License 2.0 并保留原始署名。</li></ul>
+                <a class="release-source" href="https://github.com/echoezy9527/christmas-tree-generated-by-gemini-3" target="_blank" rel="noopener noreferrer">查看上游项目</a>
+            </article>
+        </details>
         <div class="about-links" id="about-links"></div>
     </section>
 
@@ -314,14 +375,18 @@ const PROFILE = {
 
     // 简介文字。留空 '' 时显示灰色占位提示；填上后自动显示为正文。
     // 支持换行（直接写 \n）。
-    intro: '',
+    intro: '一树星光 · Starlit Christmas Tree\n是一款通过摄像头手势与触屏操作的 3D 交互圣诞树。将照片、祝福和音乐融入星光，在握拳与张手之间，让记忆聚成树，又散作漫天星尘。\n本项目由 LiranStudio 基于开源项目持续改造，支持四种配色、自由取色、自适应画质和手机电脑体验。',
 
     // 简介上方的小标签
-    label: '关于',
+    label: '关于项目 · LiranStudio',
 
     // 链接：每一项 { label: 显示文字, url: 网址 }
     // 例：{ label: 'GitHub', url: 'https://github.com/你的用户名' }
-    links: []
+    links: [
+        { label: 'GitHub 项目', url: 'https://github.com/LiranStudio/starlit-christmas-tree' },
+        { label: '完整提交记录', url: 'https://github.com/LiranStudio/starlit-christmas-tree/commits/main/' },
+        { label: '开源许可与致谢', url: 'https://github.com/LiranStudio/starlit-christmas-tree/blob/main/NOTICE' }
+    ]
 };
 
 /* ============================================================
