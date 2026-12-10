@@ -286,7 +286,7 @@ h1 { word-break: break-word; }
         #cinema-toggle { position:fixed; top:max(14px, env(safe-area-inset-top)); right:max(14px, env(safe-area-inset-right)); z-index:75; border:1px solid rgba(240,210,150,.28); border-radius:999px; background:rgba(7,11,21,.85); color:#dfd2b5; padding:9px 13px; font:12px/1.4 system-ui,sans-serif; cursor:pointer; min-height:40px; }
         #cinema-toggle[aria-pressed="true"] { background:#262319; color:#ffe8b5; border-color:#b99c60; }
         #cinema-toggle[hidden] { display:none!important; }
-        @media(max-width:640px) { #cinema-toggle { top:max(8px, env(safe-area-inset-top)); right:max(8px, env(safe-area-inset-right)); min-height:36px; padding:7px 10px; font-size:11px; } }
+        @media(max-width:640px) { #cinema-toggle { top:auto; right:auto; left:max(10px, env(safe-area-inset-left)); bottom:calc(54px + env(safe-area-inset-bottom)); min-height:40px; padding:7px 10px; font-size:11px; } }
     </style>
     <div id="diag"></div>
     <div id="webcam-wrapper">
