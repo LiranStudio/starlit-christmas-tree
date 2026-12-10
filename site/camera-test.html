@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>摄像头兼容性测试 · 一树星光</title>
+<style>body{margin:0;background:#101522;color:#eef3ff;font:15px/1.6 system-ui,sans-serif;padding:24px}main{max-width:540px;margin:auto}video{display:block;width:100%;max-height:45vh;min-height:180px;object-fit:contain;background:#03060c;border-radius:12px;margin:16px 0}button,a{font:inherit;color:#eef3ff}button{padding:10px 14px;border:1px solid #77849a;background:#26344c;border-radius:8px;margin:4px;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#1d2636;padding:12px;border-radius:8px}</style>
+<main><h1>摄像头兼容性测试</h1><p>仅测试浏览器的原生视频采集，不启动圣诞树、WebGL、音乐或手势模型。画面仅在本机显示。</p>
+<video id="preview" autoplay muted playsinline webkit-playsinline></video>
+<button id="start">开启前置摄像头</button><button id="play">手动播放</button><button id="stop">关闭摄像头</button>
+<pre id="status" role="status">尚未启动</pre><p><a href="./?v=compat8">返回圣诞树首页</a></p></main>
+<script>
+const video=document.getElementById('preview'),status=document.getElementById('status'),start=document.getElementById('start');
+let stream=null,error='',busy=false,leaving=false,lastTime=-1,frames=0;
+function stop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.pause();video.srcObject=null;lastTime=-1;frames=0;}
+function play(force){if(!stream)return;if(force&&video.readyState===0)video.pause();try{Promise.resolve(video.play()).catch(e=>error=e.name+': '+e.message);}catch(e){error=String(e);}}
+start.onclick=async()=>{if(busy)return;busy=true;start.disabled=true;error='';stop();try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw Error('浏览器不支持安全上下文摄像头接口');const acquired=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'}}});if(leaving){acquired.getTracks().forEach(t=>t.stop());return;}stream=acquired;video.muted=true;video.srcObject=stream;play(false);}catch(e){error=e.name+': '+e.message;}finally{busy=false;start.disabled=false;}};
+document.getElementById('play').onclick=()=>play(true);
+document.getElementById('stop').onclick=()=>{stop();error='';};
+video.addEventListener('loadedmetadata',()=>{if(video.paused)play(false);});
+setInterval(()=>{if(stream&&video.readyState>=2&&video.videoWidth&&video.currentTime!==lastTime){lastTime=video.currentTime;frames++;}const t=stream&&stream.getVideoTracks()[0];status.textContent='视频轨道：'+(t?t.readyState+(t.muted?' / 静音':' / 活跃'):'未连接')+'\n播放状态：'+(video.paused?'暂停':'播放')+' / '+video.readyState+'\n分辨率：'+video.videoWidth+'×'+video.videoHeight+'\n检测到画面更新次数：'+frames+(error?'\n错误：'+error:'');},250);
+addEventListener('pagehide',()=>{leaving=true;stop();});addEventListener('pageshow',()=>{leaving=false;});
+</script></html>
