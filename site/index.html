@@ -311,8 +311,14 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
-                <h3>星夜 · 电影光影重设计</h3>
+                <h3>全主题电影光影 · 四种配色</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>鎏金：深棕黑礼堂、香槟金树体、奶白星芒与暖金地面光池。</li><li>极夜蓝：午夜深蓝空间、冰蓝与银白粒子、月白树尖与冷色柔雾。</li><li>自定义：根据用户所选树身、灯带、星星派生电影色彩，保留粒子原色相；四种主题独立记忆电影模式。</li><li>沿用 perf9 摄像头、手势与画质控制；不增加粒子系统及后处理通道，低画质关闭附加雾光，电影模式烟花减量并关闭烟雾。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/dabda9781ae02b6dd7bfd9b903d584ffc1fa465b" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>星夜 · 电影光影重设计</h3>
+                <div class="release-date">2026.12.11 · 星夜电影光影重设计</div>
                 <ul><li>重做深蓝空间、银蓝粒子、香槟金树心、地面冷暖双层光池及星尖高光；背景散景烘焙至静态贴图。</li><li>沿用现有粒子数量和三道后处理通道，降低远景亮度、限制电影模式烟花并关闭烟雾；低画质关闭额外雾光。</li><li>保留 perf9 性能控制、摄像头及手势流程；电影开关关闭后恢复标准视觉。仅星夜预设启用。</li></ul>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/826414b3530dc8b6910bc16e4bfab1059a3c88ef" target="_blank" rel="noopener noreferrer">查看相关提交</a>
             </article>
@@ -456,7 +462,7 @@ const THEMES = [
     {
         id: 'polar',
         name: '极夜蓝',
-        sub: '深蓝 · 银白',
+        sub: '深蓝 · 银白 · 电影光影',
         file: 'polar.html',
         accent: '#9aa8ff',
         glow: 'rgba(154, 168, 255, 0.22)',
@@ -465,7 +471,7 @@ const THEMES = [
     {
         id: 'gold',
         name: '鎏金',
-        sub: '暖金 · 富贵',
+        sub: '暖金 · 富贵 · 电影光影',
         file: 'dream-gold.html',
         accent: '#f0c063',
         glow: 'rgba(240, 192, 99, 0.22)',
@@ -586,7 +592,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    url.searchParams.set('v', file === 'dream.html' && !palette ? 'cinema10' : 'perf9');
+    url.searchParams.set('v', 'cinema11');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
@@ -639,7 +645,7 @@ function updateCustomPreview() {
     const art = themeArt(t, 4268);
     customCard.style.setProperty('--accent',p.tree);
     customCard.style.setProperty('--glow',p.tree+'40');
-    customCard.innerHTML = '<span class="key">4</span>' + art + '<div class="name">自定义</div><div class="sub2">自由配色 · 专属星光</div><div class="go">开始创作 →</div>';
+    customCard.innerHTML = '<span class="key">4</span>' + art + '<div class="name">自定义</div><div class="sub2">自由配色 · 电影光影</div><div class="go">开始创作 →</div>';
     document.getElementById('custom-preview').innerHTML = art;
     writePref(customKey, JSON.stringify(p));
 }
