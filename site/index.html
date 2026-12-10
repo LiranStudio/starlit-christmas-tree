@@ -311,8 +311,15 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
-                <h3>摄像头重连兼容性增强</h3>
+                <h3>跨浏览器摄像头启动优化</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>先验证摄像头连续画面，再初始化手势模型；3D 引擎延迟至开始体验。</li><li>设置页和诊断面板提供手动启动视频入口，重新连接期间暂停 3D 绘制。</li><li>新增独立原生摄像头测试页面，用于区分浏览器采集故障与项目渲染问题。</li></ul>
+                <a class="release-source" href="./camera-test.html" target="_blank" rel="noopener noreferrer">摄像头兼容性测试</a>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/78fbf5d5ea8c6f843918776307a715ffc7a1d991" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>摄像头重连兼容性增强</h3>
+                <div class="release-date">2026.12.11 · 重连兼容性</div>
                 <ul><li>重连时释放旧轨道、重建视频元素并验证连续画面，尝试不同摄像头采集参数。</li><li>新增视频轨道和播放状态诊断，避免仅凭摄像头授权判断连接成功。</li></ul>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/7a2111c84f0a4a6305ad72e017f783de580e03d5" target="_blank" rel="noopener noreferrer">查看相关提交</a>
             </article>
@@ -567,7 +574,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    url.searchParams.set('v', 'camera7');
+    url.searchParams.set('v', 'compat8');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
