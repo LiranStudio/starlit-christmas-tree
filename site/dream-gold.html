@@ -1661,6 +1661,8 @@ h1 { word-break: break-word; }
                 '摄像头　　' + (isCameraReady ? (video && video.readyState >= 2 && video.videoWidth && !video.paused ? '画面已就绪' : '已授权 / 等待画面') : '未连接') + '\n' +
                 '识别模型　' + DIAG.model + '\n' +
                 '视频帧　　' + (video && video.readyState >= 2 && !video.paused ? video.videoWidth + '×' + video.videoHeight : '等待画面') + '\n' +
+                '视频轨道　' + (globalStream && globalStream.getVideoTracks()[0] ? globalStream.getVideoTracks()[0].readyState + (globalStream.getVideoTracks()[0].muted ? ' / 静音' : ' / 活跃') : '无') + '\n' +
+                '播放状态　' + (video ? (video.paused ? '暂停' : '播放') + ' / ' + video.readyState : '未绑定') + '\n' +
                 '推理次数　' + DIAG.detections + '\n' +
                 '检测到手　' + (DIAG.hand ? '是' : '否') + '\n' +
                 '伸直手指　' + (DIAG.hand ? DIAG.ext + '/5 根' : '—') + '\n' +
@@ -1670,6 +1672,7 @@ h1 { word-break: break-word; }
                 '当前状态　' + STATE.mode + '\n' +
                 '画质档位　' + qualityLabel() +
                 (DIAG.err ? '\n错误　　　' + DIAG.err : '');
+            diagText.style.cssText = 'display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-width:min(320px,78vw)';
         }
         function qualityLabel() {
             const q = window.__QUALITY__;
@@ -1690,6 +1693,20 @@ h1 { word-break: break-word; }
 
         let handInitBusy = false;
         let cameraNeedsReconnect = false, cameraReconnectBusy = false, cameraWaitSince = 0, cameraLastFrameAt = 0, cameraLastMediaTime = -1;
+        let cameraRetryCount = 0, cameraPlayPending = null;
+        const cameraDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
+        async function waitForCameraFrames(el, timeout = 4500) {
+            const start = performance.now();
+            let firstTime = null;
+            while (performance.now() - start < timeout && !cameraPageLeaving && el === video) {
+                if (el.readyState >= 2 && el.videoWidth > 0 && !el.paused) {
+                    if (firstTime === null) firstTime = el.currentTime;
+                    else if (el.currentTime !== firstTime) return true;
+                }
+                await cameraDelay(100);
+            }
+            return false;
+        }
         let handRetryReload = false;
         const diagText = document.createElement('span');
         const retryHand = document.createElement('button');
@@ -1718,12 +1735,23 @@ h1 { word-break: break-word; }
         const diagPanel = document.getElementById('diag');
         diagPanel.append(diagText, retryHand);
 
-        function bindCameraStream(stream) {
-            video = document.getElementById('webcam');
+        function bindCameraStream(stream, replaceElement = false) {
+            const oldVideo = document.getElementById('webcam');
+            if (replaceElement) {
+                oldVideo.pause(); oldVideo.srcObject = null;
+                const fresh = oldVideo.cloneNode(false);
+                fresh.removeAttribute('src');
+                oldVideo.replaceWith(fresh);
+                video = fresh;
+            } else video = oldVideo;
             video.muted = true;
             video.defaultMuted = true;
             video.playsInline = true;
             document.getElementById('webcam-wrapper').style.opacity = 0.85;
+            video.setAttribute('autoplay','');
+            video.setAttribute('muted','');
+            video.setAttribute('playsinline','');
+            video.setAttribute('webkit-playsinline','');
             video.srcObject = stream;
             cameraWaitSince = performance.now();
             cameraLastFrameAt = 0; cameraLastMediaTime = -1;
@@ -1738,32 +1766,64 @@ h1 { word-break: break-word; }
             ensureCameraPlaying();
         }
         async function ensureCameraPlaying() {
-            if (!video || !video.srcObject || cameraPageLeaving) return;
-            try { await video.play(); }
-            catch (error) {
-                if (cameraPageLeaving) return;
+            if (!video || !video.srcObject || cameraPageLeaving || !video.paused) return;
+            const el = video, stream = el.srcObject;
+            if (cameraPlayPending && cameraPlayPending.el === el && cameraPlayPending.stream === stream) return cameraPlayPending.promise;
+            const pending = {el, stream, promise:null};
+            cameraPlayPending = pending;
+            pending.promise = Promise.resolve().then(() => el.play()).catch(error => {
+                if (cameraPageLeaving || video !== el || el.srcObject !== stream) return;
                 cameraNeedsReconnect = true;
                 DIAG.err = '摄像头播放失败：' + String(error.message || error); DIAG.retry = true; updateDiag();
-            }
+            }).finally(() => { if (cameraPlayPending === pending) cameraPlayPending = null; });
+            return pending.promise;
         }
         window.resumeCameraPlayback = ensureCameraPlaying;
         async function reconnectCamera() {
             if (cameraReconnectBusy || cameraPageLeaving) return;
             cameraReconnectBusy = true;
             retryHand.disabled = true;
-            DIAG.err = '正在重新连接摄像头…'; DIAG.retry = true; updateDiag();
+            DIAG.err = '正在释放旧摄像头…'; DIAG.retry = true; updateDiag();
             try {
                 releaseCameraStream();
-                const stream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:480},height:{ideal:360},facingMode:'user'}});
-                if (cameraPageLeaving) { stream.getTracks().forEach(t => t.stop()); return; }
-                globalStream = stream; isCameraReady = true;
-                bindCameraStream(stream);
-                DIAG.err = ''; DIAG.retry = false;
-                startPredict();
-                if (!handLandmarker && !handInitBusy) await window.initMediaPipeModule(stream);
-            } catch (error) {
-                isCameraReady = false; cameraNeedsReconnect = true;
-                DIAG.err = '摄像头重连失败：' + String(error.message || error); DIAG.retry = true;
+                // Android WebView 可能异步释放底层相机；避免立即抢占同一设备。
+                await cameraDelay(350);
+                if (cameraPageLeaving) return;
+                const attempts = cameraRetryCount++ % 2 === 0
+                    ? [{facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}}, {facingMode:{ideal:'user'}}]
+                    : [{facingMode:{ideal:'user'}}, {facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480}}];
+                let recovered = false, failure = '未收到连续视频帧';
+                for (const constraints of attempts) {
+                    if (cameraPageLeaving) return;
+                    DIAG.err = '正在重新连接并验证视频帧…'; DIAG.retry = true; updateDiag();
+                    let stream;
+                    try {
+                        stream = await navigator.mediaDevices.getUserMedia({audio:false,video:constraints});
+                        if (cameraPageLeaving) { stream.getTracks().forEach(t=>t.stop()); return; }
+                        globalStream = stream; isCameraReady = true;
+                        bindCameraStream(stream, true);
+                        const el = video;
+                        if (await waitForCameraFrames(el)) {
+                            recovered = true; cameraNeedsReconnect = false;
+                            DIAG.err = ''; DIAG.retry = false;
+                            startPredict();
+                            if (!handLandmarker && !handInitBusy) await window.initMediaPipeModule(stream);
+                            break;
+                        }
+                        const track = stream.getVideoTracks()[0];
+                        failure = '无连续画面（' + (track ? track.readyState + (track.muted ? '/静音' : '/未静音') : '无轨道') + '，视频状态 ' + el.readyState + '）';
+                    } catch(error) {
+                        failure = String(error.name || '') + ' ' + String(error.message || error);
+                        if (error.name === 'NotAllowedError' || error.name === 'SecurityError') break;
+                    }
+                    releaseCameraStream();
+                    await cameraDelay(350);
+                }
+                if (!recovered && !cameraPageLeaving) {
+                    releaseCameraStream(); cameraNeedsReconnect = true;
+                    DIAG.err = failure + '。可关闭其他摄像头网页，或改用 Chrome 测试。';
+                    DIAG.retry = true;
+                }
             } finally { cameraReconnectBusy = false; retryHand.disabled = false; updateDiag(); }
         }
         window.cameraPageRestored = () => {
@@ -1888,7 +1948,7 @@ h1 { word-break: break-word; }
                 // 首帧从未到达也必须触发超时，不能依赖已有推理次数。
                 if (video && video.readyState >= 2 && video.videoWidth && video.currentTime !== cameraLastMediaTime) {
                     cameraLastMediaTime = video.currentTime; cameraLastFrameAt = now;
-                    if (cameraNeedsReconnect && !cameraReconnectBusy) { cameraNeedsReconnect = false; DIAG.err = ''; DIAG.retry = false; }
+                    if (cameraNeedsReconnect && !cameraReconnectBusy && !video.paused) { cameraNeedsReconnect = false; DIAG.err = ''; DIAG.retry = false; }
                 }
                 if (globalStream && cameraWaitSince && !cameraReconnectBusy && now - (cameraLastFrameAt || cameraWaitSince) > 4000) {
                     cameraNeedsReconnect = true; DIAG.hand = false; DIAG.ext = 0; DIAG.thumb = false; DIAG.pinch = '—'; STATE.hand.detected = false;
@@ -1896,7 +1956,7 @@ h1 { word-break: break-word; }
                     DIAG.retry = true;
                 }
 
-                if (video && video.readyState >= 2 && video.videoWidth && !video.paused && video.currentTime !== lastVideoTime
+                if (!cameraReconnectBusy && video && video.readyState >= 2 && video.videoWidth && !video.paused && video.currentTime !== lastVideoTime
                     && (now - lastDetectAt) >= minGap) {
                     lastVideoTime = video.currentTime;
                     lastDetectAt = now;
@@ -2047,7 +2107,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=gesture6">← 换个版本</a>
+    <a id="back-menu" href="./?v=camera7">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
