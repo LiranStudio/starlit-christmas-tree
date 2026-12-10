@@ -209,6 +209,12 @@ h1 { word-break: break-word; }
         <div class="setup-container">
             <h2 style="margin-bottom: 30px; font-weight: 400; letter-spacing: 6px;">圣 诞 设 置</h2>
 
+            <div id="cinema-setup-group" class="setup-group" hidden>
+                <label for="cinema-setup" style="display:flex;align-items:center;justify-content:space-between;gap:12px;color:#efd9a8;font-size:14px;cursor:pointer">
+                    <span>电影光影模式</span><input id="cinema-setup" type="checkbox" style="width:21px;height:21px;accent-color:#d8b474;cursor:pointer">
+                </label>
+                <div style="font-size:12px;line-height:1.6;margin-top:6px;color:#b8b0a0">冷暖光影、氛围雾光与电影暗角。进入场景后仍可随时切换。</div>
+            </div>
             <div class="setup-group">
                 <label class="setup-label">祝福语</label>
                 <input type="text" id="greeting-input" class="setup-input" placeholder="Merry Christmas" value="Merry Christmas" maxlength="25">
@@ -285,7 +291,7 @@ h1 { word-break: break-word; }
         #cinema-vignette { position:fixed; inset:0; z-index:3; pointer-events:none; opacity:0; background:radial-gradient(ellipse at 50% 47%, transparent 42%, rgba(2,4,11,.12) 68%, rgba(1,2,8,.53) 100%); }
         #cinema-toggle { position:fixed; top:max(14px, env(safe-area-inset-top)); right:max(14px, env(safe-area-inset-right)); z-index:75; border:1px solid rgba(240,210,150,.28); border-radius:999px; background:rgba(7,11,21,.85); color:#dfd2b5; padding:9px 13px; font:12px/1.4 system-ui,sans-serif; cursor:pointer; min-height:40px; }
         #cinema-toggle[aria-pressed="true"] { background:#262319; color:#ffe8b5; border-color:#b99c60; }
-        #cinema-toggle[hidden] { display:none!important; }
+        #cinema-toggle[hidden], #cinema-setup-group[hidden] { display:none!important; }
         @media(max-width:640px) { #cinema-toggle { top:auto; right:auto; left:max(10px, env(safe-area-inset-left)); bottom:calc(54px + env(safe-area-inset-bottom)); min-height:40px; padding:7px 10px; font-size:11px; } }
     </style>
     <div id="diag"></div>
@@ -687,6 +693,8 @@ h1 { word-break: break-word; }
         let cinemaAmbient, cinemaKey, cinemaRim, cinemaGround, cinemaGroundCore;
         let cinemaHazeWarm, cinemaHazeCool;
         const cinemaButton = document.getElementById('cinema-toggle');
+        const cinemaSetup = document.getElementById('cinema-setup');
+        document.getElementById('cinema-setup-group').hidden = !!CUSTOM;
         const cinemaVignette = document.getElementById('cinema-vignette');
         const cinemaStorageKey = 'starlit.dream.cinema';
         if (!CUSTOM) {
@@ -696,12 +704,14 @@ h1 { word-break: break-word; }
         }
         function setCinema(enabled, persist) {
             cinemaEnabled = !CUSTOM && !!enabled;
+            cinemaSetup.checked = cinemaEnabled;
             cinemaButton.setAttribute('aria-pressed', String(cinemaEnabled));
             cinemaButton.textContent = '电影模式 · ' + (cinemaEnabled ? '开' : '关');
             if (persist) { try { localStorage.setItem(cinemaStorageKey, cinemaEnabled ? '1' : '0'); } catch (_) {} }
         }
         setCinema(cinemaEnabled, false);
         cinemaButton.addEventListener('click', () => setCinema(!cinemaEnabled, true));
+        cinemaSetup.addEventListener('change', () => setCinema(cinemaSetup.checked, true));
         let PERF = null;               // 自适应画质控制器
         let snowCountActive = 480;     // 当前实际参与运算的雪花数
         let clock = new THREE.Clock();
@@ -1982,7 +1992,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./">← 换个版本</a>
+    <a id="back-menu" href="./?v=cinema2">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
