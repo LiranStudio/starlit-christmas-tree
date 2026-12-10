@@ -279,6 +279,15 @@ h1 { word-break: break-word; }
     </div>
 
     <!-- WEBCAM -->
+    <div id="cinema-vignette" aria-hidden="true"></div>
+    <button id="cinema-toggle" type="button" hidden aria-pressed="false" title="切换标准光影与电影光影">电影模式 · 关</button>
+    <style>
+        #cinema-vignette { position:fixed; inset:0; z-index:3; pointer-events:none; opacity:0; background:radial-gradient(ellipse at 50% 47%, transparent 42%, rgba(2,4,11,.12) 68%, rgba(1,2,8,.53) 100%); }
+        #cinema-toggle { position:fixed; top:max(14px, env(safe-area-inset-top)); right:max(14px, env(safe-area-inset-right)); z-index:75; border:1px solid rgba(240,210,150,.28); border-radius:999px; background:rgba(7,11,21,.85); color:#dfd2b5; padding:9px 13px; font:12px/1.4 system-ui,sans-serif; cursor:pointer; min-height:40px; }
+        #cinema-toggle[aria-pressed="true"] { background:#262319; color:#ffe8b5; border-color:#b99c60; }
+        #cinema-toggle[hidden] { display:none!important; }
+        @media(max-width:640px) { #cinema-toggle { top:max(8px, env(safe-area-inset-top)); right:max(8px, env(safe-area-inset-right)); min-height:36px; padding:7px 10px; font-size:11px; } }
+    </style>
     <div id="diag"></div>
     <div id="webcam-wrapper">
         <video id="webcam" autoplay playsinline style="display:none;"></video>
@@ -673,6 +682,26 @@ h1 { word-break: break-word; }
 
         let scene, camera, renderer, composer, mainGroup;
         let bloomPassRef = null;       // 画质调节需要改泛光通道
+        // 星夜专属可选电影光影：不新增昂贵的全屏后处理，不改变其他主题。
+        let cinemaEnabled = false, cinemaMix = 0;
+        let cinemaAmbient, cinemaKey, cinemaRim, cinemaGround, cinemaGroundCore;
+        let cinemaHazeWarm, cinemaHazeCool;
+        const cinemaButton = document.getElementById('cinema-toggle');
+        const cinemaVignette = document.getElementById('cinema-vignette');
+        const cinemaStorageKey = 'starlit.dream.cinema';
+        if (!CUSTOM) {
+            try { cinemaEnabled = localStorage.getItem(cinemaStorageKey) === '1'; } catch (_) {}
+            const override = customParams.get('cinema');
+            if (override === '1' || override === '0') cinemaEnabled = override === '1';
+        }
+        function setCinema(enabled, persist) {
+            cinemaEnabled = !CUSTOM && !!enabled;
+            cinemaButton.setAttribute('aria-pressed', String(cinemaEnabled));
+            cinemaButton.textContent = '电影模式 · ' + (cinemaEnabled ? '开' : '关');
+            if (persist) { try { localStorage.setItem(cinemaStorageKey, cinemaEnabled ? '1' : '0'); } catch (_) {} }
+        }
+        setCinema(cinemaEnabled, false);
+        cinemaButton.addEventListener('click', () => setCinema(!cinemaEnabled, true));
         let PERF = null;               // 自适应画质控制器
         let snowCountActive = 480;     // 当前实际参与运算的雪花数
         let clock = new THREE.Clock();
@@ -746,6 +775,8 @@ h1 { word-break: break-word; }
         window.resumeTreeScene = function () {
             if (sceneActive || !renderer || !PERF || window.__threeFailed) return;
             sceneActive = true;
+            cinemaButton.hidden = !!CUSTOM;
+            cinemaMix = cinemaEnabled ? 1 : 0;
             resizeScene();
             PERF.start();
             clock.start();
@@ -868,6 +899,7 @@ h1 { word-break: break-word; }
             uTime: { value: 0 },
             uMorph: { value: 0 },
             uAlpha: { value: 1 },
+            uCinema: { value: 0 },
             uSizeScale: { value: 1 },
             uPixelRatio: { value: Math.min(window.devicePixelRatio, IS_MOBILE ? 1.6 : 2) }
         };
@@ -877,6 +909,7 @@ h1 { word-break: break-word; }
             uniform float uMorph;
             uniform float uSizeScale;
             uniform float uPixelRatio;
+            uniform float uCinema;
             attribute vec3 aPosScatter;
             attribute vec3 aColor;
             attribute float aSize;
@@ -906,7 +939,12 @@ h1 { word-break: break-word; }
                 gl_PointSize = min(gl_PointSize, 40.0);
                 gl_Position = projectionMatrix * mv;
 
-                vColor = aColor;
+                // 粒子自发光，常规灯光不会照亮它；用视空间位置模拟冷暖塑形。
+                float side = smoothstep(-9.0, 9.0, mv.x);
+                float depthLight = smoothstep(-67.0, -40.0, mv.z);
+                vec3 tint = mix(vec3(0.79, 0.94, 1.16), vec3(1.18, 1.01, 0.77), side);
+                float shade = mix(0.79, 1.10, depthLight);
+                vColor = mix(aColor, aColor * tint * shade, uCinema * (1.0 - m * 0.85));
             }
         `;
 
@@ -1167,6 +1205,7 @@ h1 { word-break: break-word; }
                     uSizeScale: TREE_UNIFORMS.uSizeScale,
                     uPixelRatio: TREE_UNIFORMS.uPixelRatio,
                     uAlpha: TREE_UNIFORMS.uAlpha,
+                    uCinema: TREE_UNIFORMS.uCinema,
                     uGain: { value: 0.66 }
                 };
 
@@ -1302,6 +1341,7 @@ h1 { word-break: break-word; }
             plane.rotation.x = -Math.PI / 2;
             plane.position.y = -H / 2 - 2.2;
             scene.add(plane);
+            cinemaGround = plane;
 
             // 再叠一层更紧、更亮的核心
             const core = new THREE.Mesh(
@@ -1314,6 +1354,57 @@ h1 { word-break: break-word; }
             core.rotation.x = -Math.PI / 2;
             core.position.y = -H / 2 - 2.1;
             scene.add(core);
+            cinemaGroundCore = core;
+        }
+
+        // 柔光贴图模拟氛围雾：仅两个精灵，复用现有纹理，不是真体积光。
+        function createCinemaHaze() {
+            if (CUSTOM) return;
+            const make = (color, x, y, z, w, h) => {
+                const material = new THREE.SpriteMaterial({
+                    map: GLOW_TEX, color, transparent: true, opacity: 0,
+                    blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+                });
+                const sprite = new THREE.Sprite(material);
+                sprite.position.set(x,y,z);
+                sprite.scale.set(w,h,1);
+                sprite.visible = false;
+                scene.add(sprite);
+                return sprite;
+            };
+            cinemaHazeWarm = make(0xffbd78, 6, -5, -19, 42, 49);
+            cinemaHazeCool = make(0x679dff, -8, 4, -23, 43, 53);
+        }
+
+        function updateCinema(dt, t, solid) {
+            const target = cinemaEnabled ? 1 : 0;
+            if (cinemaMix !== target) {
+                cinemaMix += (target - cinemaMix) * Math.min(1, dt * 5);
+                if (Math.abs(target - cinemaMix) < 0.002) cinemaMix = target;
+            }
+            const c = cinemaMix;
+            // 照片聚焦时减弱造型光，避免影响照片阅读；低档位不额外叠加雾光。
+            const look = c * (0.22 + 0.78 * solid);
+            const lowQuality = PERF && (PERF.tier === 'low' || PERF.tier === 'potato');
+            const breath = 0.94 + 0.06 * Math.sin(t * 0.48);
+            TREE_UNIFORMS.uCinema.value = c;
+            renderer.toneMappingExposure = 1.03 - 0.09 * look;
+            bloomPassRef.threshold = 0.52 + 0.10 * look;
+            bloomPassRef.strength = 0.62 - 0.06 * look;
+            bloomPassRef.radius = 0.52 + 0.10 * look;
+            cinemaAmbient.intensity = 1.15 - 0.31 * look;
+            cinemaKey.intensity = 900 + 190 * look;
+            cinemaRim.intensity = 420 + 210 * look;
+            cinemaGround.material.opacity = 0.20 + 0.10 * look;
+            cinemaGroundCore.material.opacity = 0.11 + 0.07 * look;
+            if (cinemaHazeWarm && cinemaHazeCool) {
+                const fog = lowQuality ? 0 : look * breath;
+                cinemaHazeWarm.visible = cinemaHazeCool.visible = fog > 0.002;
+                cinemaHazeWarm.material.opacity = 0.16 * fog;
+                cinemaHazeCool.material.opacity = 0.13 * fog;
+            }
+            cinemaVignette.style.opacity = String(c * (0.35 + 0.65 * solid));
+            return c;
         }
 
         // ---------- 缓缓飘落的梦尘 ----------
@@ -1388,14 +1479,17 @@ h1 { word-break: break-word; }
             bloomPassRef = bloomPass;
 
             // 光：粒子是自发光的，这里主要照顾照片（Standard 材质）
-            scene.add(new THREE.AmbientLight(0xffffff, 1.15));
+            cinemaAmbient = new THREE.AmbientLight(0xffffff, 1.15);
+            scene.add(cinemaAmbient);
             const keyWarm = new THREE.SpotLight(0xffd0a0, 900);
             keyWarm.position.set(26, 34, 38);
             keyWarm.angle = 0.6; keyWarm.penumbra = 0.7;
             scene.add(keyWarm);
+            cinemaKey = keyWarm;
             const rimCool = new THREE.SpotLight(0x88a8ff, 420);
             rimCool.position.set(-30, 18, -28);
             scene.add(rimCool);
+            cinemaRim = rimCool;
         }
 
         function createSceneContent() {
@@ -1405,6 +1499,7 @@ h1 { word-break: break-word; }
             createStarfield();
             createNebula();
             createGround();
+            createCinemaHaze();
 
             treeField = new TreeField(CONFIG.particles.count);
             mainGroup.add(treeField.points);
@@ -1560,7 +1655,7 @@ h1 { word-break: break-word; }
             });
 
             const onClick = (event) => {
-                if (!STATE.interactionEnabled || (event.target && event.target.closest && event.target.closest('#music-controls, #diag, #back-menu, #setup-screen'))) return;
+                if (!STATE.interactionEnabled || (event.target && event.target.closest && event.target.closest('#music-controls, #diag, #back-menu, #setup-screen, #cinema-toggle'))) return;
 
                 mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
                 mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
@@ -1823,6 +1918,8 @@ h1 { word-break: break-word; }
             const k = TREE_UNIFORMS.uMorph.value;   // 0 = 树，1 = 全散
             const solid = 1 - k;                    // 装饰件（星、灯带、内光）的存留度
             TREE_UNIFORMS.uAlpha.value = 1 - 0.06 * k;
+            const cinematic = !CUSTOM && (cinemaEnabled || cinemaMix > 0) ? updateCinema(dt, t, solid) : 0;
+            if (!CUSTOM && !cinemaEnabled && cinemaMix === 0 && TREE_UNIFORMS.uCinema.value !== 0) updateCinema(dt, t, solid);
 
             if (ribbonTube) ribbonTube.material.opacity = 0.20 * solid;
             if (ribbonDots) ribbonDots.material.opacity = 0.60 * solid;
@@ -1861,8 +1958,8 @@ h1 { word-break: break-word; }
             mainGroup.rotation.y = STATE.rotation.y;
 
             // 相机极轻的呼吸，制造"镜头活着"的梦幻感
-            camera.position.x = Math.sin(t * 0.17) * 0.7;
-            camera.position.y = 2 + Math.sin(t * 0.23) * 0.38;
+            camera.position.x = Math.sin(t * 0.17) * (0.7 - 0.28 * cinematic);
+            camera.position.y = 2 + Math.sin(t * 0.23) * (0.38 - 0.14 * cinematic);
 
             // 星星呼吸（散开时一起化掉，否则会剩一颗星悬在空中很出戏）
             if (starSprite) {
@@ -1907,7 +2004,7 @@ h1 { word-break: break-word; }
                 if (!e.key || e.key.toLowerCase() !== 'h') return;
                 if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
                 hidden = !hidden;
-                ['ui-layer', 'diag', 'webcam-wrapper', 'back-menu', 'music-controls'].forEach(function (id) {
+                ['ui-layer', 'diag', 'webcam-wrapper', 'back-menu', 'music-controls', 'cinema-toggle'].forEach(function (id) {
                     var el = document.getElementById(id);
                     if (el) el.style.visibility = hidden ? 'hidden' : '';
                 });
