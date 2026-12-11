@@ -1811,12 +1811,12 @@ h1 { word-break: break-word; }
 
         // A single native image layer presents the original photo at display resolution.
         // Keep the 3D approach animation; only replace the photo after it reaches the foreground.
-        let focusHDImage=null, focusHDTarget=null, focusHDShown=false, focusHDElapsed=0;
+        let focusHDImage=null, focusHDTarget=null, focusHDShown=false, focusHDStarted=0, focusBloomUntil=0;
         let focusHDWidth=0, focusHDHeight=0, focusHDPreviousVisibility=true;
         function clearPhotoHD() {
             if (focusHDTarget && focusHDShown) focusHDTarget.visible=focusHDPreviousVisibility;
             if (focusHDImage && focusHDShown) focusHDImage.style.display='none';
-            focusHDTarget=null;focusHDShown=false;focusHDElapsed=0;
+            focusHDTarget=null;focusHDShown=false;focusHDStarted=0;
         }
         function updatePhotoHD(dt) {
             const target=STATE.mode==='FOCUS' ? STATE.focusTarget : null;
@@ -1826,12 +1826,12 @@ h1 { word-break: break-word; }
             }
             if (target!==focusHDTarget) {
                 clearPhotoHD();
-                focusHDTarget=target;
+                focusHDTarget=target;focusHDStarted=performance.now();
                 if (!focusHDImage) {
                     const img=document.createElement('img');
                     img.id='focus-hd-photo';img.alt='';img.draggable=false;
                     img.setAttribute('aria-hidden','true');
-                    img.style.cssText='position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);display:none;pointer-events:none;object-fit:contain;box-sizing:content-box;image-rendering:auto;background:#101827;border:3px solid rgba(218,228,244,.85);border-radius:3px;box-shadow:0 6px 20px rgba(0,0,0,.30);';
+                    img.style.cssText='position:fixed;z-index:60;left:50%;top:52%;transform:translate(-50%,-50%);display:none;pointer-events:none;object-fit:contain;box-sizing:content-box;image-rendering:auto;background:#101827;border:3px solid rgba(218,228,244,.85);border-radius:3px;box-shadow:0 6px 20px rgba(0,0,0,.30);';
                     document.body.appendChild(img);
                     focusHDImage=img;
                 }
@@ -1839,14 +1839,13 @@ h1 { word-break: break-word; }
                 if(focusHDImage.getAttribute('src')!==src)focusHDImage.setAttribute('src',src);
                 focusHDWidth=0;focusHDHeight=0;
             }
-            focusHDElapsed+=dt;
             const img=focusHDImage;
             // On failed or unfinished decode, keep the original 3D photo visible.
-            if (!img.complete || !img.naturalWidth || !img.naturalHeight || focusHDElapsed<0.52) return;
+            if (!img.complete || !img.naturalWidth || !img.naturalHeight || performance.now()-focusHDStarted<200) return;
             const w=window.innerWidth,h=window.innerHeight;
             if(w!==focusHDWidth||h!==focusHDHeight){
                 const aspect=img.naturalWidth/img.naturalHeight;
-                const width=Math.min(w*.82,h*.64*aspect);
+                const width=Math.min(w*.88,h*.72*aspect);
                 img.style.width=width+'px';img.style.height=(width/aspect)+'px';
                 focusHDWidth=w;focusHDHeight=h;
             }
@@ -2039,6 +2038,7 @@ h1 { word-break: break-word; }
             playHand.style.display = canManualPlay ? 'block' : 'none';
             retryHand.textContent = handRetryReload ? '重新进入（CPU 模式）' : (cameraNeedsReconnect || !globalStream || !globalStream.getVideoTracks().some(t => t.readyState === 'live') ? '重新连接摄像头' : '重试手势识别');
             diagText.textContent =
+                '版本　　　photo16\n' +
                 '摄像头　　' + (isCameraReady ? (video && video.readyState >= 2 && video.videoWidth && !video.paused ? '画面已就绪' : '已授权 / 等待画面') : '未连接') + '\n' +
                 '识别模型　' + DIAG.model + '\n' +
                 '视频帧　　' + (video && video.readyState >= 2 && !video.paused ? video.videoWidth + '×' + video.videoHeight : '等待画面') + '\n' +
@@ -2052,9 +2052,10 @@ h1 { word-break: break-word; }
                 '捏合比　　' + DIAG.pinch + '\n' +
                 '捏合状态　' + (DIAG.hand ? (DIAG.grab ? '已捏合' : '未捏合') : '—') + '\n' +
                 '捏合姿态　' + (DIAG.hand ? (DIAG.pinchPose ? '有效' : '不满足') : '—') + '\n' +
+                '其余三指　' + (DIAG.hand ? DIAG.otherFingers + '/3 根' : '—') + '\n' +
                 '手势判断　' + (DIAG.hand ? (DIAG.fist ? '握拳' : DIAG.grab ? '捏合' : DIAG.ext >= 4 ? '张手' : '松开/过渡') : '—') + '\n' +
                 '照片数量　' + photoGroups.length + ' 张\n' +
-                (STATE.mode === 'FOCUS' ? '照片显示　' + (focusHDShown ? '原图高清层' : '3D 动画 / 读取中') + '\n' : '') +
+                (STATE.mode === 'FOCUS' ? '照片显示　' + (focusHDShown ? '原图 '+focusHDImage.naturalWidth+'×'+focusHDImage.naturalHeight : '3D 动画 / 读取中') + '\n' : '') +
                 '当前状态　' + STATE.mode + '\n' +
                 '画质档位　' + qualityLabel() + '\n' +
                 '推理耗时　' + Math.round(inferenceMs) + ' ms\n' +
@@ -2384,9 +2385,12 @@ h1 { word-break: break-word; }
             const d = (a,b) => Math.hypot(...v(a,b));
             const palm = Math.max(d(0,9),1e-6);
             const width = Math.max(d(5,17), palm * 0.45);
-            let extended = 0;
+            let extended = 0, otherFingers = 0;
             [[8,6],[12,10],[16,14],[20,18]].forEach(([tip,pip]) => {
-                if (d(tip,0) > d(pip,0)*1.22) extended++;
+                if (d(tip,0) > d(pip,0)*1.22) {
+                    extended++;
+                    if(tip!==8)otherFingers++;
+                }
             });
             // 拇指自身骨段归一化，避免短拇指被固定距离误判。
             const thumbLength = Math.max(d(2,3)+d(3,4),1e-6);
@@ -2407,20 +2411,20 @@ h1 { word-break: break-word; }
             const nearestOther = Math.min(d(4,12), d(4,16), d(4,20));
             const indexIsTarget = d(4,8) <= nearestOther*0.90;
             const indexAway = d(8,0) >= d(5,0)*0.78 && d(8,5) >= width*0.18;
-            const pinchPose = extended >= 2
-                ? (indexReach >= 0.22 || indexIsTarget)
-                : (indexIsTarget && ((indexAway && indexReach >= 0.30) || (pinch < 0.24 && d(8,0) >= d(5,0)*0.95 && d(8,5) >= width*0.12)));
-            return {extended:extended+Number(thumbOpen), fingers:extended, thumbOpen, thumbReach, thumbScore, pinch, pinchPose};
+            // Intentional OK gesture: at least two of middle/ring/pinky extended.
+            // A closed fist can project the thumb and index onto the same pixel.
+            // Reject that pose even when the measured tip distance approaches zero.
+            const pinchPose = otherFingers >= 2 && (indexReach >= 0.22 || indexIsTarget);
+            return {extended:extended+Number(thumbOpen), fingers:extended, otherFingers, thumbOpen, thumbReach, thumbScore, pinch, pinchPose};
         }
 
         // 闭拳与弯曲食指捏合分开判断：只有接近指尖的有效捏合才可覆盖握拳。
         function isFistGesture(g, rawPinch) {
-            return g.fingers <= 1 && (!g.pinchPose || rawPinch >= 0.46);
+            return g.fingers <= 1 && g.otherFingers <= 1;
         }
         function nextPinchHeld(g, rawPinch, wasHeld) {
             if (g.fist) return false;
-            return wasHeld ? g.pinch < PINCH_HOLD && (g.pinchPose || rawPinch < 0.30)
-                : rawPinch < PINCH_ENTER && g.pinchPose;
+            return g.pinchPose && (wasHeld ? g.pinch < PINCH_HOLD && rawPinch < PINCH_RELEASE : rawPinch < PINCH_ENTER);
         }
         function decideAction(g) {
             // 明确握拳优先于照片聚焦；不让 FOCUS 吞掉聚拢指令。
@@ -2490,7 +2494,7 @@ h1 { word-break: break-word; }
                             thumbHeld = thumbHeld ? g.thumbReach >= 0.58 && g.thumbScore >= -0.19 : g.thumbOpen;
                             g.fist = isFistGesture(g,rawPinch);
                             pinchHeld = nextPinchHeld(g,rawPinch,pinchHeld);
-                            DIAG.fist = g.fist;
+                            DIAG.fist = g.fist; DIAG.otherFingers=g.otherFingers;
                             DIAG.pinchPose = g.pinchPose;
                             DIAG.hand = true; DIAG.ext = g.fingers + Number(thumbHeld); DIAG.thumb = thumbHeld; DIAG.pinch = g.pinch.toFixed(2); DIAG.grab = pinchHeld;
                             STATE.hand.detected = true;
@@ -2638,13 +2642,18 @@ h1 { word-break: break-word; }
             particleSystem.forEach(p => p.update(dt, STATE.mode, STATE.focusTarget));
             updatePhotoHD(dt);
             const drawStart = performance.now();
-            composer.render();
+            // The bright near-camera photo must not enter bloom, including its return animation.
+            const focusNow=performance.now();
+            if(STATE.mode==='FOCUS')focusBloomUntil=focusNow+700;
+            const restoreBloom=bloomPassRef.enabled;
+            if(focusNow<focusBloomUntil)bloomPassRef.enabled=false;
+            try{composer.render();}finally{bloomPassRef.enabled=restoreBloom;}
             const drawCost = performance.now()-drawStart;
             drawMs = drawMs ? drawMs*0.85+drawCost*0.15 : drawCost;
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=photo15">← 换个版本</a>
+    <a id="back-menu" href="./?v=photo16">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
