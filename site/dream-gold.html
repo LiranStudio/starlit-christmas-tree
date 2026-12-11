@@ -148,6 +148,22 @@ h1 { word-break: break-word; }
     #setup-screen .action-btn { box-shadow:0 0 18px rgba(120,175,255,.25); }
 }
 </style>
+    <style>
+        /* Only presentation chrome is hidden; the camera preview and artwork stay visible. */
+        #diag, #gift-export, #cinema-toggle, #back-menu, #music-controls {
+            transition: opacity .22s ease, visibility .22s ease;
+        }
+        body.immersive-ui-hidden #diag,
+        body.immersive-ui-hidden #gift-export,
+        body.immersive-ui-hidden #cinema-toggle,
+        body.immersive-ui-hidden #back-menu,
+        body.immersive-ui-hidden #music-controls {
+            opacity:0 !important; visibility:hidden !important; pointer-events:none !important;
+        }
+        body.immersive-ui-hidden #diag *, body.immersive-ui-hidden #music-controls * {
+            visibility:hidden !important; pointer-events:none !important;
+        }
+    </style>
 </head>
 <body>
     <script>
@@ -214,6 +230,12 @@ h1 { word-break: break-word; }
                     <span>电影光影模式</span><input id="cinema-setup" type="checkbox" style="width:21px;height:21px;accent-color:#d8b474;cursor:pointer">
                 </label>
                 <div style="font-size:12px;line-height:1.6;margin-top:6px;color:#b8b0a0">黑金礼堂、香槟金光影与奶白星芒。进入场景后仍可随时切换。</div>
+            </div>
+            <div class="setup-group">
+                <label for="immersive-setup" style="display:flex;align-items:center;justify-content:space-between;gap:12px;color:#efd9a8;font-size:14px;cursor:pointer">
+                    <span>沉浸显示 · 自动清屏</span><input id="immersive-setup" type="checkbox" checked style="width:21px;height:21px;accent-color:#d8b474;cursor:pointer">
+                </label>
+                <div style="font-size:12px;line-height:1.6;margin-top:6px;color:#b8b0a0">手势稳定后自动隐藏控制按钮及诊断；点击空白处可切换显示，摄像头预览保留。</div>
             </div>
             <div class="setup-group">
                 <label class="setup-label">祝福语</label>
@@ -550,7 +572,7 @@ h1 { word-break: break-word; }
             window.exportTreeGift();
         });
     </script>
-    <script src="./gift-viewer.js?v=photo16"></script>
+    <script src="./gift-viewer.js?v=immersive17"></script>
     <script type="module">
         import * as THREE from './vendor/three/core/three.module.js';
         import { EffectComposer } from './vendor/three/addons/postprocessing/EffectComposer.js';
@@ -1980,6 +2002,62 @@ h1 { word-break: break-word; }
                 resizeFireworks();
         }
 
+        // Immersive chrome state is separate from camera, gesture and scene state.
+        let immersiveHidden=false, immersiveStableSince=null, immersiveAutoDone=false;
+        let immersiveLastCheck=-Infinity, immersiveHintShown=false;
+        function immersiveHealthy(now) {
+            return !window.__GIFT__ && sceneActive && STATE.interactionEnabled &&
+                !cameraPageLeaving && !cameraReconnectBusy && !cameraNeedsReconnect &&
+                !handInitBusy && !DIAG.err && !DIAG.retry && !!handLandmarker &&
+                !!globalStream && globalStream.getVideoTracks().some(t=>t.readyState==='live' && !t.muted) &&
+                cameraHasFrame() && lastInferenceAt>0 && now-lastInferenceAt<1200;
+        }
+        function setImmersiveHidden(hidden) {
+            if(immersiveHidden===hidden)return;
+            immersiveHidden=hidden;
+            document.body.classList.toggle('immersive-ui-hidden',hidden);
+        }
+        function immersiveTap(now) {
+            if(!immersiveHealthy(now))return false;
+            immersiveAutoDone=true; // Explicitly revealed UI stays visible until another tap.
+            setImmersiveHidden(!immersiveHidden);
+            return true;
+        }
+        function updateImmersive(now) {
+            if(window.__GIFT__ || document.hidden || !sceneActive)return;
+            if(now-immersiveLastCheck<250)return;
+            immersiveLastCheck=now;
+            if(!immersiveHealthy(now)) {
+                immersiveStableSince=null;immersiveAutoDone=false;
+                if(immersiveHidden){
+                    setImmersiveHidden(false);
+                    diagVisible=true;
+                    try{updateDiag();}catch(_){}
+                }
+                return;
+            }
+            if(immersiveStableSince===null)immersiveStableSince=now;
+            const setting=document.getElementById('immersive-setup');
+            const exporting=document.getElementById('gift-export');
+            if(!immersiveAutoDone && (!setting || setting.checked) &&
+                !(exporting && exporting.disabled) && now-immersiveStableSince>=2500) {
+                immersiveAutoDone=true;
+                setImmersiveHidden(true);
+                if(!immersiveHintShown){
+                    immersiveHintShown=true;
+                    const hint=document.createElement('div');
+                    hint.textContent='点击空白处显示 / 隐藏界面';
+                    hint.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:80;pointer-events:none;white-space:nowrap;padding:7px 12px;border-radius:20px;background:#111827bf;color:#f1e4cd;font:12px system-ui';
+                    document.body.appendChild(hint);
+                    setTimeout(()=>hint.remove(),1800);
+                }
+            }
+        }
+        function immersiveExcluded(target) {
+            return !!(target && target.closest && target.closest(
+                '#music-controls,#diag,#back-menu,#setup-screen,#system-loader,#cinema-toggle,#gift-export,#gift-controls,#webcam-wrapper,button,a,input,label,select,textarea'));
+        }
+
         function setupInteraction() {
             let resizeFrame = 0;
             window.addEventListener('resize', () => {
@@ -1987,8 +2065,9 @@ h1 { word-break: break-word; }
                 resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; resizeScene(); });
             });
 
-            const onClick = (event) => {
-                if (!STATE.interactionEnabled || (event.target && event.target.closest && event.target.closest('#music-controls, #diag, #back-menu, #setup-screen, #cinema-toggle, #gift-export'))) return;
+            const onClick = (event, allowCameraPhoto=false) => {
+                if (!STATE.interactionEnabled || immersiveExcluded(event.target)) return;
+                if(!allowCameraPhoto && (immersiveHidden || immersiveHealthy(performance.now())))return;
 
                 mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
                 mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
@@ -2016,6 +2095,38 @@ h1 { word-break: break-word; }
                     changeState('SCATTER');
                 }
             };
+            // Gesture-enabled scenes: one deliberate tap toggles the chrome.
+            // Preserve photo picking when controls are visible; preserve the entire
+            // original touch-only path when no healthy hand tracker is running.
+            const cameraTap = event => {
+                if(!STATE.interactionEnabled || immersiveExcluded(event.target))return;
+                const now=performance.now();
+                const exporting=document.getElementById('gift-export');
+                if(exporting && exporting.disabled)return;
+                if(!immersiveHealthy(now))return;
+                if(!immersiveHidden && STATE.mode==='SCATTER' && photoGroups.length){
+                    mouse.x=(event.clientX/window.innerWidth)*2-1;
+                    mouse.y=-(event.clientY/window.innerHeight)*2+1;
+                    raycaster.setFromCamera(mouse,camera);
+                    if(raycaster.intersectObjects(photoGroups,true).length){
+                        onClick(event,true);return;
+                    }
+                }
+                immersiveTap(now);
+            };
+            if(window.PointerEvent){
+                let tapStart=null;
+                window.addEventListener('pointerdown',e=>{
+                    tapStart=e.isPrimary && e.button===0 && !immersiveExcluded(e.target) &&
+                        immersiveHealthy(performance.now()) ? {id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now()} : null;
+                },{passive:true});
+                window.addEventListener('pointercancel',()=>{tapStart=null;},{passive:true});
+                window.addEventListener('pointerup',e=>{
+                    const start=tapStart;tapStart=null;
+                    if(start && start.id===e.pointerId && performance.now()-start.t<650 &&
+                        Math.hypot(e.clientX-start.x,e.clientY-start.y)<12)cameraTap(e);
+                },{passive:true});
+            }else window.addEventListener('click',cameraTap);
             window.addEventListener('mousedown', onClick);
             window.addEventListener('touchstart', (e) => {
                 e.clientX = e.touches[0].clientX; e.clientY = e.touches[0].clientY; onClick(e);
@@ -2045,7 +2156,7 @@ h1 { word-break: break-word; }
             playHand.style.display = canManualPlay ? 'block' : 'none';
             retryHand.textContent = handRetryReload ? '重新进入（CPU 模式）' : (cameraNeedsReconnect || !globalStream || !globalStream.getVideoTracks().some(t => t.readyState === 'live') ? '重新连接摄像头' : '重试手势识别');
             diagText.textContent =
-                '版本　　　photo16\n' +
+                '版本　　　immersive17\n' +
                 '摄像头　　' + (isCameraReady ? (video && video.readyState >= 2 && video.videoWidth && !video.paused ? '画面已就绪' : '已授权 / 等待画面') : '未连接') + '\n' +
                 '识别模型　' + DIAG.model + '\n' +
                 '视频帧　　' + (video && video.readyState >= 2 && !video.paused ? video.videoWidth + '×' + video.videoHeight : '等待画面') + '\n' +
@@ -2573,6 +2684,7 @@ h1 { word-break: break-word; }
         // ---------- 主循环 ----------
         function animate() {
             requestAnimationFrame(animate);
+            if(!document.hidden)updateImmersive(performance.now());
             if (document.hidden || cameraReconnectBusy) return;
             const dt = Math.min(clock.getDelta(), 0.05);
             const t = clock.elapsedTime;
@@ -2666,7 +2778,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=photo16">← 换个版本</a>
+    <a id="back-menu" href="./?v=immersive17">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
