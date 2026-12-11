@@ -2365,7 +2365,7 @@ h1 { word-break: break-word; }
             const indexAway = d(8,0) >= d(5,0)*0.78 && d(8,5) >= width*0.18;
             const pinchPose = extended >= 2
                 ? (indexReach >= 0.22 || indexIsTarget)
-                : (indexIsTarget && indexAway && indexReach >= 0.30);
+                : (indexIsTarget && ((indexAway && indexReach >= 0.30) || (pinch < 0.24 && d(8,0) >= d(5,0)*0.95 && d(8,5) >= width*0.12)));
             return {extended:extended+Number(thumbOpen), fingers:extended, thumbOpen, thumbReach, thumbScore, pinch, pinchPose};
         }
 
@@ -2459,6 +2459,7 @@ h1 { word-break: break-word; }
                                             STATE.focusTarget = photos[STATE.photoIndex].mesh;
                                         }
                                     } else {
+                                        if (STATE.mode === 'FOCUS' && act === 'SCATTER') focusReady = true;
                                         changeState(act);
                                     }
                                     candAction = null; candSince = 0;
