@@ -59,18 +59,44 @@ async function importViewer(){
             const data=decodeGift(await file.text());
             await transfer(data);
             const url=new URL(data.theme,location.href);url.search=data.query;
-            url.searchParams.set('giftview','1');url.searchParams.set('v','gift6');
+            url.searchParams.set('giftview','1');url.searchParams.set('v','gift7');
             status.textContent='作品已读取，正在打开…';location.assign(url.href);
         }catch(e){status.textContent=e.message||String(e);input.disabled=false;input.value='';}
+    });
+}
+// Permission requests may never settle. Stop any stream that arrives after cancellation.
+function requestViewerCamera(onCancel) {
+    let ended=false, timer;
+    return new Promise((resolve,reject)=>{
+        const fail=e=>{if(ended)return;ended=true;clearTimeout(timer);reject(e);};
+        onCancel(()=>fail(Error('已取消摄像头授权')));
+        timer=setTimeout(()=>fail(Error('摄像头授权未回应，请检查浏览器权限或直接触屏欣赏')),12000);
+        let pending;
+        try{
+            if(!navigator.mediaDevices||typeof navigator.mediaDevices.getUserMedia!=='function')
+                throw Error('此浏览器不支持摄像头授权');
+            // Same constraints as the known working HTTPS scene.
+            pending=navigator.mediaDevices.getUserMedia({video:{width:{ideal:480},height:{ideal:360},facingMode:'user'}});
+        }catch(e){fail(e);return;}
+        Promise.resolve(pending).then(stream=>{
+            if(ended){stream.getTracks().forEach(t=>t.stop());return;}
+            ended=true;clearTimeout(timer);resolve(stream);
+        },fail);
     });
 }
 async function receiveViewer(){
     const start=document.getElementById('init-btn'),status=document.getElementById('sys-status');
     start.disabled=true;
+    start.removeAttribute('onclick');
+    start.style.display='block';
+    start.textContent='正在读取作品…';
+    const setup=document.getElementById('setup-screen');
+    setup.style.display='none';
+    let gift;
     try{
-        const gift=await transfer();
+        gift=await transfer();
         if(!gift||!Array.isArray(gift.photos))throw Error('未找到待打开作品，请返回打开器重新选择文件');
-        // Same-origin data only, no user-supplied scripts or imported HTML execution.
+        // Same-origin data only; never execute the imported HTML.
         userPhotos=gift.photos;
         document.getElementById('greeting-input').value=gift.greeting;
         updatePhotoStatus();
@@ -89,13 +115,93 @@ async function receiveViewer(){
         }else{
             document.getElementById('music-enabled').checked=false;window.treeMusic.setEnabled();
         }
-        status.textContent='作品已在本地载入。点击授权摄像头，随后点击开始欣赏。';
-        start.disabled=false;
     }catch(e){
         status.textContent=e.message||String(e);
-        start.textContent='返回作品打开器';start.removeAttribute('onclick');
-        start.addEventListener('click',()=>location.assign('./gift-viewer.html'),{once:true});start.disabled=false;start.style.display='block';
+        start.textContent='返回作品打开器';
+        start.addEventListener('click',()=>location.assign('./gift-viewer.html?v=gift7'),{once:true});start.disabled=false;
+        return;
     }
+    const touch=document.createElement('button');
+    touch.type='button';touch.className='action-btn';touch.textContent='直接触屏欣赏';
+    touch.style.cssText='display:block;margin-top:12px';
+    start.after(touch);
+    const note=document.createElement('div');
+    note.style.cssText='font:12px/1.6 system-ui;color:#aeb9ca;margin:12px 0;text-align:center;max-width:85vw';
+    note.textContent='已读取 '+gift.photos.length+' 张照片'+(gift.audio?' · 含音乐':' · 无音乐')+'。不需要重新添加素材。';
+    touch.after(note);
+    start.textContent='开启手势并欣赏';
+    status.textContent=gift.greeting+' · 专属圣诞树';
+    start.disabled=false;
+    document.getElementById('sys-spinner').style.display='none';
+    let launched=false, busy=false, cancel=null, generation=0;
+    function launch(){
+        if(launched)return;
+        if(typeof window.startThreeEngine!=='function'){
+            status.textContent='3D 引擎尚未就绪，请刷新后重新选择作品';
+            start.disabled=false;return;
+        }
+        launched=true;busy=false;start.disabled=true;touch.disabled=true;
+        // The original scene initializer consumes the imported assets, not the file picker.
+        // It never displays the editor in this path.
+        try{
+            finishSetupAndReveal();
+            if(window.__threeFailed)throw Error(window.__threeFailed);
+            document.getElementById('system-loader').style.display='none';
+            document.getElementById('fade-in').classList.add('gone');
+            setup.style.display='none';
+            document.getElementById('gift-export').style.display='none';
+            const back=document.getElementById('back-menu');
+            if(back){back.href='./gift-viewer.html?v=gift7';back.textContent='← 打开其他作品';}
+        }catch(e){
+            launched=false;status.textContent='作品无法启动：'+(e.message||e);
+            start.disabled=false;touch.disabled=false;
+            if(window.treeMusic)window.treeMusic.stop();
+        }
+    }
+    touch.addEventListener('click',()=>{
+        if(launched)return;
+        generation++;
+        if(cancel)cancel();
+        releaseCameraStream();
+        // Start audio on the actual click, including on browsers requiring user activation.
+        if(window.treeMusic)window.treeMusic.start();
+        launch();
+    });
+    start.addEventListener('click',async()=>{
+        if(busy||launched)return;
+        if(globalStream&&globalStream.getVideoTracks().some(t=>t.readyState==='live')){
+            if(window.resumeCameraPlayback)window.resumeCameraPlayback(true);
+            launch();return;
+        }
+        busy=true;const token=++generation;
+        start.disabled=true;status.textContent='正在请求摄像头权限…';
+        // Audio and getUserMedia must be called before the first await.
+        if(window.treeMusic)window.treeMusic.start();
+        if(window.prepareHandAssets)window.prepareHandAssets().catch(()=>{});
+        try{
+            const stream=await requestViewerCamera(fn=>{cancel=fn;});
+            cancel=null;
+            if(token!==generation||cameraPageLeaving){stream.getTracks().forEach(t=>t.stop());return;}
+            globalStream=stream;isCameraReady=true;
+            status.textContent='已授权，正在验证摄像头画面…';
+            const ready=window.checkCameraStart?await window.checkCameraStart(stream):false;
+            if(token!==generation||cameraPageLeaving)return;
+            if(ready){
+                if(window.initMediaPipeModule)window.initMediaPipeModule(stream);
+                launch();
+            }else{
+                // Keep the live stream and offer a second user-gesture playback.
+                status.textContent='摄像头已授权，但没有收到画面。请点下方按钮启动视频，或直接触屏。';
+                start.textContent='手动启动画面并欣赏';
+                start.disabled=false;
+            }
+        }catch(e){
+            if(token!==generation)return;
+            releaseCameraStream();
+            status.textContent=(e.name==='NotAllowedError'?'摄像头权限被拒绝':e.message||String(e))+'；可直接触屏欣赏。';
+            start.disabled=false;
+        }finally{if(token===generation){cancel=null;busy=false;}}
+    });
 }
 if(document.getElementById('gift-file'))importViewer();
 else if(new URLSearchParams(location.search).get('giftview')==='1'){
