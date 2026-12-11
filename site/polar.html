@@ -531,7 +531,7 @@ h1 { word-break: break-word; }
         });
     </script>
 
-    <button type="button" id="gift-export" hidden style="position:fixed;right:12px;bottom:max(14px,env(safe-area-inset-bottom));z-index:211;border:1px solid rgba(240,210,150,.32);border-radius:999px;background:rgba(8,14,25,.90);color:#f5e5bd;padding:10px 13px;font:12px/1.3 system-ui,sans-serif;cursor:pointer">保存离线 HTML</button>
+    <button type="button" id="gift-export" hidden style="position:fixed;left:12px;bottom:calc(100px + env(safe-area-inset-bottom));z-index:211;border:1px solid rgba(240,210,150,.32);border-radius:999px;background:rgba(8,14,25,.90);color:#f5e5bd;padding:10px 13px;font:12px/1.3 system-ui,sans-serif;cursor:pointer">保存离线 HTML</button>
     <script src="./gift-export.js?v=gift1"></script>
     <script>
         window.getTreeGiftData = function () {
@@ -2036,8 +2036,14 @@ h1 { word-break: break-word; }
             updateCameraSetup();
             if (!diagVisible) { el.style.display = 'none'; return; }
             el.style.display = 'block';
-            retryHand.hidden = !DIAG.retry;
-            retryHand.style.display = DIAG.retry ? 'block' : 'none';
+            // No-hand is not necessarily an error. Offer model-only recovery when a
+            // live video has had no hand result for a while, without restarting camera.
+            const now = performance.now();
+            const canResetModel = !!(handLandmarker && !handInitBusy && !cameraReconnectBusy && cameraHasFrame() &&
+                ((!DIAG.hand && lastInferenceAt && now-lastHandSeenAt > 3500) || (lastInferenceAt && now-lastInferenceAt > 2500)));
+            const showRetry = DIAG.retry || canResetModel;
+            retryHand.hidden = !showRetry;
+            retryHand.style.display = showRetry ? 'block' : 'none';
             const canManualPlay = !!globalStream && !cameraHasFrame() && !cameraReconnectBusy;
             playHand.hidden = !canManualPlay;
             playHand.style.display = canManualPlay ? 'block' : 'none';
@@ -2049,6 +2055,7 @@ h1 { word-break: break-word; }
                 '视频轨道　' + (globalStream && globalStream.getVideoTracks()[0] ? globalStream.getVideoTracks()[0].readyState + (globalStream.getVideoTracks()[0].muted ? ' / 静音' : ' / 活跃') : '无') + '\n' +
                 '播放状态　' + (video ? (video.paused ? '暂停' : '播放') + ' / ' + video.readyState : '未绑定') + '\n' +
                 '推理次数　' + DIAG.detections + '\n' +
+                '最近推理　' + (lastInferenceAt ? ((performance.now()-lastInferenceAt)/1000).toFixed(1)+' 秒前' : '等待') + '\n' +
                 '检测到手　' + (DIAG.hand ? '是' : '否') + '\n' +
                 '伸直手指　' + (DIAG.hand ? DIAG.ext + '/5 根' : '—') + '\n' +
                 '大拇指　　' + (DIAG.hand ? (DIAG.thumb ? '伸展' : '收拢') : '—') + '\n' +
@@ -2126,10 +2133,8 @@ h1 { word-break: break-word; }
             }
             if (cameraNeedsReconnect || !globalStream || !globalStream.getVideoTracks().some(t => t.readyState === 'live')) {
                 await reconnectCamera();
-            } else if (!handLandmarker && !handInitBusy) {
-                await window.initMediaPipeModule(globalStream);
-            } else {
-                await reconnectCamera();
+            } else if (!handInitBusy) {
+                await resetHandTracking();
             }
         });
         const playHand = document.createElement('button');
@@ -2281,6 +2286,21 @@ h1 { word-break: break-word; }
             }
         });
         window.prepareHandAssets = prepareHandAssets;
+        // Recreate only the tracker; preserve live video, photos, audio and WebGL.
+        async function resetHandTracking() {
+            if (handInitBusy || cameraReconnectBusy || cameraPageLeaving || !globalStream) return;
+            const oldTracker=handLandmarker;
+            handLandmarker=null;
+            STATE.hand.detected=false;
+            DIAG.hand=false; DIAG.ext=0; DIAG.thumb=false; DIAG.pinch='—'; DIAG.grab=false;
+            smoothPinch=null; pinchHeld=false; thumbHeld=false; lastHandAt=0;
+            candAction=null; candSince=0; focusReady=true;
+            lastVideoTime=-1; lastDetectAt=0; lastInferenceAt=0;
+            nextInferenceAt=0; inferenceErrors=0; inferenceMs=0;
+            try { if(oldTracker && typeof oldTracker.close==='function') oldTracker.close(); }
+            catch(error) { console.warn('Tracker close:',error); }
+            await window.initMediaPipeModule(globalStream);
+        }
         window.initMediaPipeModule = async function (existingStream) {
             if (handInitBusy || handLandmarker) return;
             handInitBusy = true;
@@ -2302,6 +2322,7 @@ h1 { word-break: break-word; }
                 });
                 handLandmarker = result.tracker;
                 DIAG.model = result.delegate + ' 就绪';
+                lastHandSeenAt=performance.now();
                 lastVideoTime = -1;
                 lastDetectAt = 0;
                 ensureCameraPlaying();
@@ -2378,6 +2399,7 @@ h1 { word-break: break-word; }
         }
 
         let lastDiagAt = 0, lastInferenceAt = 0, inferenceErrors = 0, lastPlayAttempt = 0;
+        let lastHandSeenAt = 0;
         let inferenceMs = 0, nextInferenceAt = 0, drawMs = 0;
         async function predictWebcam() {
             try {
@@ -2423,6 +2445,7 @@ h1 { word-break: break-word; }
                             const g = classifyGesture(lm);
                             if (now - lastHandAt > 1200) { smoothPinch = null; pinchHeld = false; thumbHeld = false; candAction = null; candSince = 0; }
                             lastHandAt = now;
+                            lastHandSeenAt = now;
                             smoothPinch = smoothPinch === null ? g.pinch : smoothPinch * 0.45 + g.pinch * 0.55;
                             g.pinch = smoothPinch;
                             thumbHeld = thumbHeld ? g.thumbReach >= 0.58 && g.thumbScore >= -0.19 : g.thumbOpen;
@@ -2466,12 +2489,19 @@ h1 { word-break: break-word; }
                 }
             } catch (err) {
                 DIAG.err = String((err && err.message) ? err.message : err);
-                if (++inferenceErrors >= 3) DIAG.retry = true;
+                if (++inferenceErrors >= 3) {
+                    DIAG.retry = true;
+                    DIAG.hand=false; STATE.hand.detected=false;
+                }
             } finally {
                 if (!document.hidden) {
                     DIAG.frames++;
                     const now = performance.now();
-                    if (now - lastDiagAt >= 500) { lastDiagAt = now; updateDiag(); }
+                    if (now - lastDiagAt >= 500) {
+                        lastDiagAt = now;
+                        // A diagnostic UI exception must never kill the inference RAF.
+                        try { updateDiag(); } catch (err) { console.warn('Hand diagnostics:',err); }
+                    }
                 }
                 requestAnimationFrame(predictWebcam);
             }
@@ -2566,7 +2596,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=gift1">← 换个版本</a>
+    <a id="back-menu" href="./?v=gift2">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
