@@ -138,7 +138,7 @@ export function createPerf(options) {
 
   function tick(now) {
     if (!running) return;
-    rafId = requestAnimationFrame(tick);
+    if (!options.externalFrames) rafId = requestAnimationFrame(tick);
 
     if (!last) { last = now; return; }
     const gap = now - last;
@@ -186,7 +186,7 @@ export function createPerf(options) {
     if (running) return;
     running = true;
     last = 0; gaps = []; warmup = WARMUP_FRAMES;
-    rafId = requestAnimationFrame(tick);
+    if (!options.externalFrames) rafId = requestAnimationFrame(tick);
   }
 
   function stop() {
@@ -217,6 +217,7 @@ export function createPerf(options) {
 
   state.cycle = cycle;
   state.unlock = unlock;
+  state.frame = options.externalFrames ? tick : function () {};
   state.start = start;
   state.stop = stop;
   state.setTier = function (t) { if (TIERS.includes(t)) { state.locked = true; setTier(t, 'manual'); } };
