@@ -311,8 +311,14 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
-                <h3>照片聚焦 · 独立高清原图</h3>
+                <h3>照片与手势 · 清晰度和防误触</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>捏合需要中指、无名指、小指至少两指伸展，避免握拳时指尖重叠误判。闭拳优先聚拢。</li><li>聚焦及返回时暂时关闭泛光，原图层准备后更快显示并扩大适配范围；诊断显示版本与原图分辨率。</li><li>保留原摄像头、电影光影和自适应画质策略。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/d6b8357006d5453b669232d024e6932f5e5ff55d" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>照片聚焦 · 独立高清原图</h3>
+                <div class="release-date">2026.12.11 · 独立高清照片</div>
                 <ul><li>保留照片飞近动画，到达前景后使用独立的原图显示层，避开 3D 降分辨率与泛光；松开手指或切换照片时恢复原场景。</li><li>原图比例自适应屏幕，加载失败则保留 3D 照片。无需提升全场景画质，摄像头、手势判断和 perf9 策略保持原样。</li></ul>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/3b055679bd39f4da9b3315c9ab08fb299aeb9a51" target="_blank" rel="noopener noreferrer">查看相关提交</a>
             </article>
@@ -332,13 +338,13 @@
                 <h3>作品打开器 · 直接欣赏成品</h3>
                 <div class="release-date">2026.12.11 · 作品播放器</div>
                 <ul><li>导入后直接显示作品封面和已读取的照片、音乐信息；可选择手势或触屏欣赏，无需重复添加素材或进入编辑页面。</li><li>HTTPS 环境中使用原站摄像头参数，授权请求 12 秒超时保护；无视频帧时提供手动启动入口。普通在线场景及离线文件的原有交互代码不变。</li></ul>
-                <a class="release-source" href="./gift-viewer.html?v=photo15">打开收到的作品</a>
+                <a class="release-source" href="./gift-viewer.html?v=photo16">打开收到的作品</a>
             </article>
             <article class="release-item">
                 <h3>离线摄像头 · 双路径兼容</h3>
                 <div class="release-date">2026.12.11 · 双路径兼容</div>
                 <ul><li>完整互动版可在封面先授权摄像头，再启动 3D 渲染；仍支持直接触屏欣赏。</li><li>新增 HTTPS 作品打开器：仅解析本地作品素材和配置，暂存在同源 IndexedDB，不执行导入文件代码、不上传个人素材；需联网加载站点程序。</li><li>原在线摄像头、手势和性能代码保持不变。浏览器拒绝本地摄像头时，使用网页打开器作为备用。</li></ul>
-                <a class="release-source" href="./gift-viewer.html?v=photo15">打开离线作品（摄像头兼容入口）</a>
+                <a class="release-source" href="./gift-viewer.html?v=photo16">打开离线作品（摄像头兼容入口）</a>
             </article>
             <article class="release-item">
                 <h3>离线摄像头 · 授权超时与恢复</h3>
@@ -658,7 +664,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    url.searchParams.set('v', 'photo15');
+    url.searchParams.set('v', 'photo16');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
@@ -766,6 +772,6 @@ document.addEventListener('keydown', (e) => {
     addEventListener('resize', draw);
 })();
 </script>
-<div style="text-align:center;padding:12px 12px 24px"><a href="./gift-viewer.html?v=photo15" style="color:#d9bd87;font-size:13px">打开收到的圣诞树 HTML · 摄像头兼容入口</a></div>
+<div style="text-align:center;padding:12px 12px 24px"><a href="./gift-viewer.html?v=photo16" style="color:#d9bd87;font-size:13px">打开收到的圣诞树 HTML · 摄像头兼容入口</a></div>
 </body>
 </html>
