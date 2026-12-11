@@ -148,6 +148,7 @@
             // Keep declarations and touch handlers, but cancel the online startup path.
             const code=await bundle(scene,sceneUrl);
             const config={photos,audio,greeting:snapshot.greeting,query:snapshot.query};
+            // The recipient can open the file offline, regardless of the sender's quality lock.
             doc.querySelectorAll('script').forEach(e=>e.remove());
             doc.querySelectorAll('a[href]').forEach(e=>{e.removeAttribute('href');e.removeAttribute('target');});
             doc.querySelectorAll('style').forEach(e=>{if(e.textContent.includes('@font-face'))e.textContent=e.textContent.replace(/@font-face\s*\{[^}]*\}/g,'');});
@@ -163,6 +164,9 @@
             doc.body.appendChild(controls);
             const notice=doc.createComment('Starlit Christmas Tree / LiranStudio. Original: echoezy9527/christmas-tree-generated-by-gemini-3; upstream: wangxj26/starlit-christmas-tree. Apache-2.0. Three.js r160 Copyright 2010-2023 Three.js Authors (MIT).');
             doc.body.appendChild(notice);
+            const license = doc.createElement('template'); license.id='gift-license';
+            license.content.appendChild(doc.createTextNode(await text(new URL('../LICENSE',root).href) + '\n\nThree.js MIT License\nCopyright 2010-2023 Three.js Authors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.'));
+            doc.body.appendChild(license);
             // User strings are data, never executable code.
             script(doc,'window.__GIFT__='+JSON.stringify(config).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')+';');
             script(doc,classic);
