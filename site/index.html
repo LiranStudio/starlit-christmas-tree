@@ -311,8 +311,14 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
-                <h3>作品打开器 · 直接欣赏成品</h3>
+                <h3>捏合抓取照片 · 前景聚焦修复</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>放宽自然弯曲食指的捏合条件，保留握拳防误触；短时跟踪丢失时保持抓取状态，松开后可继续抓取下一张。</li><li>照片改用相机相对位置与屏幕比例计算前景大小，避免手机竖屏照片过小或被粒子遮挡；聚焦结束恢复原材质。</li><li>诊断面板增加捏合姿态及照片数量；摄像头授权、电影光影与 perf9 画质策略保持不变。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/ec9e84e18f921e30c350538574915fe28c64a3a1" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>作品打开器 · 直接欣赏成品</h3>
+                <div class="release-date">2026.12.11 · 作品播放器</div>
                 <ul><li>导入后直接显示作品封面和已读取的照片、音乐信息；可选择手势或触屏欣赏，无需重复添加素材或进入编辑页面。</li><li>HTTPS 环境中使用原站摄像头参数，授权请求 12 秒超时保护；无视频帧时提供手动启动入口。普通在线场景及离线文件的原有交互代码不变。</li></ul>
                 <a class="release-source" href="./gift-viewer.html?v=gift7">打开收到的作品</a>
             </article>
@@ -640,7 +646,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    url.searchParams.set('v', 'gift7');
+    url.searchParams.set('v', 'pinch13');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
