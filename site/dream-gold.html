@@ -532,7 +532,7 @@ h1 { word-break: break-word; }
     </script>
 
     <button type="button" id="gift-export" hidden style="position:fixed;left:12px;bottom:calc(100px + env(safe-area-inset-bottom));z-index:211;border:1px solid rgba(240,210,150,.32);border-radius:999px;background:rgba(8,14,25,.90);color:#f5e5bd;padding:10px 13px;font:12px/1.3 system-ui,sans-serif;cursor:pointer">保存离线 HTML</button>
-    <script src="./gift-export.js?v=gift5"></script>
+    <script src="./gift-export.js?v=gift6"></script>
     <script>
         window.getTreeGiftData = function () {
             const query = new URLSearchParams(location.search);
@@ -550,6 +550,7 @@ h1 { word-break: break-word; }
             window.exportTreeGift();
         });
     </script>
+    <script src="./gift-viewer.js?v=gift6"></script>
     <script type="module">
         import * as THREE from './vendor/three/core/three.module.js';
         import { EffectComposer } from './vendor/three/addons/postprocessing/EffectComposer.js';
@@ -2533,7 +2534,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=gift5">← 换个版本</a>
+    <a id="back-menu" href="./?v=gift6">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
