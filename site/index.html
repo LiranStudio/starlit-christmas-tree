@@ -311,8 +311,14 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
-                <h3>离线摄像头 · 授权超时与恢复</h3>
+                <h3>离线摄像头 · 双路径兼容</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>完整互动版可在封面先授权摄像头，再启动 3D 渲染；仍支持直接触屏欣赏。</li><li>新增 HTTPS 作品打开器：仅解析本地作品素材和配置，暂存在同源 IndexedDB，不执行导入文件代码、不上传个人素材；需联网加载站点程序。</li><li>原在线摄像头、手势和性能代码保持不变。浏览器拒绝本地摄像头时，使用网页打开器作为备用。</li></ul>
+                <a class="release-source" href="./gift-viewer.html">打开离线作品（摄像头兼容入口）</a>
+            </article>
+            <article class="release-item">
+                <h3>离线摄像头 · 授权超时与恢复</h3>
+                <div class="release-date">2026.12.11 · 离线授权超时修复</div>
                 <ul><li>区分浏览器授权、等待视频帧及模型初始化状态；12 秒无授权结果时退出等待，提供取消操作。</li><li>防止重复原生权限请求，取消或超时后迟到的视频流立即释放；浏览器拒绝或本地文件不支持时保留触屏。</li><li>在线场景的摄像头、电影光影与性能逻辑保持不变。离线权限仍需真机验证。</li></ul>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/9ee8624898722c65f42f3481050b4dc0145fa1fc" target="_blank" rel="noopener noreferrer">查看相关提交</a>
             </article>
@@ -628,7 +634,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    url.searchParams.set('v', 'gift5');
+    url.searchParams.set('v', 'gift6');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
@@ -736,5 +742,6 @@ document.addEventListener('keydown', (e) => {
     addEventListener('resize', draw);
 })();
 </script>
+<div style="text-align:center;padding:12px 12px 24px"><a href="./gift-viewer.html" style="color:#d9bd87;font-size:13px">打开收到的圣诞树 HTML · 摄像头兼容入口</a></div>
 </body>
 </html>
