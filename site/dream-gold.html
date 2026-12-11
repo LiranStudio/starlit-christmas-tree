@@ -2058,7 +2058,9 @@ h1 { word-break: break-word; }
         cameraSetupPlay.addEventListener('click', manualCameraPlay);
         cameraSetupReconnect.addEventListener('click', reconnectCamera);
         async function manualCameraPlay() {
-            if (!video || !video.srcObject || cameraReconnectBusy) return;
+            if (cameraReconnectBusy || cameraPageLeaving) return;
+            if (!globalStream || !globalStream.getVideoTracks().some(t=>t.readyState==='live')) { await reconnectCamera(); return; }
+            if (!video || !video.srcObject) bindCameraStream(globalStream);
             // 若视频报告播放中却没有元数据，重新触发播放，而非直接跳过。
             if (!cameraHasFrame()) {
                 cameraWaitSince = performance.now();
@@ -2117,7 +2119,8 @@ h1 { word-break: break-word; }
             cameraPlayPending = pending;
             let playResult;
             try {
-                if (force && el.readyState === 0) el.pause();
+                // Calling pause() before play() on a live but not-yet-decoded stream can
+                // abort the pending playback on Android. Retry play directly in the click.
                 playResult = el.play(); // 同步调用，保留真实点击事件的用户激活状态。
             } catch (error) { playResult = Promise.reject(error); }
             pending.promise = Promise.resolve(playResult).catch(error => {
@@ -2146,13 +2149,14 @@ h1 { word-break: break-word; }
             try {
                 releaseCameraStream();
                 // Android WebView 可能异步释放底层相机；避免立即抢占同一设备。
-                await cameraDelay(350);
+                await cameraDelay(850);
                 if (cameraPageLeaving) return;
                 const attempts = cameraRetryCount++ % 2 === 0
                     ? [{facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}}, {facingMode:{ideal:'user'}}]
                     : [{facingMode:{ideal:'user'}}, {facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480}}];
                 let recovered = false, failure = '未收到连续视频帧';
-                for (const constraints of attempts) {
+                for (let attemptIndex=0; attemptIndex<attempts.length; attemptIndex++) {
+                    const constraints=attempts[attemptIndex];
                     if (cameraPageLeaving) return;
                     DIAG.err = '正在重新连接并验证视频帧…'; DIAG.retry = true; updateDiag();
                     let stream;
@@ -2171,19 +2175,30 @@ h1 { word-break: break-word; }
                         }
                         const track = stream.getVideoTracks()[0];
                         failure = '无连续画面（' + (track ? track.readyState + (track.muted ? '/静音' : '/未静音') : '无轨道') + '，视频状态 ' + el.readyState + '）';
+                        // Keep the final live stream for a real user-gesture playback attempt.
+                        if (attemptIndex===attempts.length-1 && track && track.readyState==='live') break;
                     } catch(error) {
                         failure = String(error.name || '') + ' ' + String(error.message || error);
                         if (error.name === 'NotAllowedError' || error.name === 'SecurityError') break;
                     }
                     releaseCameraStream();
-                    await cameraDelay(350);
+                    await cameraDelay(850);
                 }
                 if (!recovered && !cameraPageLeaving) {
-                    releaseCameraStream(); cameraNeedsReconnect = true;
-                    DIAG.err = failure + '。可关闭其他摄像头网页，或改用 Chrome 测试。';
+                    if (!globalStream || !globalStream.getVideoTracks().some(t=>t.readyState==='live')) releaseCameraStream();
+                    cameraNeedsReconnect = true;
+                    DIAG.err = failure + (globalStream ? '。请点击手动启动摄像头画面。' : '。请关闭其他占用摄像头的网页后重连。');
                     DIAG.retry = true;
                 }
-            } finally { cameraReconnectBusy = false; retryHand.disabled = false; if (sceneActive && PERF && !cameraPageLeaving) PERF.start(); updateDiag(); }
+            } finally {
+                cameraReconnectBusy = false; retryHand.disabled = false;
+                if (document.hidden && sceneActive && globalStream) {
+                    releaseCameraStream(); cameraNeedsReconnect=true; DIAG.retry=true;
+                    DIAG.err='后台已释放摄像头，返回后可重新连接';
+                }
+                if (sceneActive && PERF && !cameraPageLeaving) PERF.start();
+                updateDiag();
+            }
         }
         window.cameraPageRestored = () => {
             if (!sceneActive) return;
@@ -2191,9 +2206,20 @@ h1 { word-break: break-word; }
             DIAG.err = '返回页面后请重新连接摄像头'; updateDiag();
         };
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && sceneActive && video) {
+            // Release only established foreground scene streams. Do not interrupt the permission
+            // prompt, setup, or a reconnect request. Returning never reloads the user's artwork.
+            if (document.hidden) {
+                if (sceneActive && globalStream && !cameraReconnectBusy && cameraHasFrame()) {
+                    releaseCameraStream();
+                    cameraNeedsReconnect=true; DIAG.retry=true; DIAG.hand=false;
+                    STATE.hand.detected=false; DIAG.err='后台已释放摄像头，返回后可重新连接';
+                }
+                return;
+            }
+            if (sceneActive && video) {
                 lastVideoTime = -1; lastDetectAt = 0; cameraWaitSince = performance.now(); cameraLastFrameAt = 0; cameraLastMediaTime = -1;
-                ensureCameraPlaying(); startPredict();
+                if (globalStream) { ensureCameraPlaying(); startPredict(); }
+                else if (cameraNeedsReconnect) { DIAG.retry=true; updateDiag(); }
             }
         });
         window.prepareHandAssets = prepareHandAssets;
@@ -2507,7 +2533,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=gift2">← 换个版本</a>
+    <a id="back-menu" href="./?v=gift3">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
