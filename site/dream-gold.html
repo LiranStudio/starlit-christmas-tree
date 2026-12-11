@@ -1806,12 +1806,62 @@ h1 { word-break: break-word; }
             const group = new THREE.Group();
             group.add(frame);
             group.add(photo);
+            group.userData.focusImageSrc = src;
             group.userData.focusWidth = baseW + 0.16;
             group.userData.focusHeight = baseH + 0.16;
             group.rotation.set(Math.random()*6, Math.random()*6, Math.random()*6);
             mainGroup.add(group);
             particleSystem.push(new Particle(group, 'PHOTO', false));
             photoGroups.push(group);
+        }
+
+        // A single native image layer presents the original photo at display resolution.
+        // Keep the 3D approach animation; only replace the photo after it reaches the foreground.
+        let focusHDImage=null, focusHDTarget=null, focusHDShown=false, focusHDElapsed=0;
+        let focusHDWidth=0, focusHDHeight=0, focusHDPreviousVisibility=true;
+        function clearPhotoHD() {
+            if (focusHDTarget && focusHDShown) focusHDTarget.visible=focusHDPreviousVisibility;
+            if (focusHDImage && focusHDShown) focusHDImage.style.display='none';
+            focusHDTarget=null;focusHDShown=false;focusHDElapsed=0;
+        }
+        function updatePhotoHD(dt) {
+            const target=STATE.mode==='FOCUS' ? STATE.focusTarget : null;
+            if (!target || !target.userData.focusImageSrc) {
+                if (focusHDTarget) clearPhotoHD();
+                return;
+            }
+            if (target!==focusHDTarget) {
+                clearPhotoHD();
+                focusHDTarget=target;
+                if (!focusHDImage) {
+                    const img=document.createElement('img');
+                    img.id='focus-hd-photo';img.alt='';img.draggable=false;
+                    img.setAttribute('aria-hidden','true');
+                    img.style.cssText='position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);display:none;pointer-events:none;object-fit:contain;box-sizing:content-box;image-rendering:auto;background:#101827;border:3px solid rgba(218,228,244,.85);border-radius:3px;box-shadow:0 6px 20px rgba(0,0,0,.30);';
+                    document.body.appendChild(img);
+                    focusHDImage=img;
+                }
+                const src=target.userData.focusImageSrc;
+                if(focusHDImage.getAttribute('src')!==src)focusHDImage.setAttribute('src',src);
+                focusHDWidth=0;focusHDHeight=0;
+            }
+            focusHDElapsed+=dt;
+            const img=focusHDImage;
+            // On failed or unfinished decode, keep the original 3D photo visible.
+            if (!img.complete || !img.naturalWidth || !img.naturalHeight || focusHDElapsed<0.52) return;
+            const w=window.innerWidth,h=window.innerHeight;
+            if(w!==focusHDWidth||h!==focusHDHeight){
+                const aspect=img.naturalWidth/img.naturalHeight;
+                const width=Math.min(w*.82,h*.64*aspect);
+                img.style.width=width+'px';img.style.height=(width/aspect)+'px';
+                focusHDWidth=w;focusHDHeight=h;
+            }
+            if(!focusHDShown){
+                focusHDPreviousVisibility=target.visible;
+                img.style.display='block';
+                target.visible=false; // Avoid drawing a duplicate behind the native photo.
+                focusHDShown=true;
+            }
         }
 
         // Reuse scratch objects. Only the selected photo receives camera-relative positioning.
@@ -2011,6 +2061,7 @@ h1 { word-break: break-word; }
                 '捏合姿态　' + (DIAG.hand ? (DIAG.pinchPose ? '有效' : '不满足') : '—') + '\n' +
                 '手势判断　' + (DIAG.hand ? (DIAG.fist ? '握拳' : DIAG.grab ? '捏合' : DIAG.ext >= 4 ? '张手' : '松开/过渡') : '—') + '\n' +
                 '照片数量　' + photoGroups.length + ' 张\n' +
+                (STATE.mode === 'FOCUS' ? '照片显示　' + (focusHDShown ? '原图高清层' : '3D 动画 / 读取中') + '\n' : '') +
                 '当前状态　' + STATE.mode + '\n' +
                 '画质档位　' + qualityLabel() + '\n' +
                 '推理耗时　' + Math.round(inferenceMs) + ' ms\n' +
@@ -2598,6 +2649,7 @@ h1 { word-break: break-word; }
 
             if(STATE.mode === 'FOCUS'){mainGroup.updateMatrixWorld(true);camera.updateMatrixWorld(true);}
             particleSystem.forEach(p => p.update(dt, STATE.mode, STATE.focusTarget));
+            updatePhotoHD(dt);
             const drawStart = performance.now();
             composer.render();
             const drawCost = performance.now()-drawStart;
@@ -2605,7 +2657,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=pinch14">← 换个版本</a>
+    <a id="back-menu" href="./?v=photo15">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
