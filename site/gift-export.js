@@ -32,7 +32,7 @@
         const result=scene?src:src+'\nreturn {'+names.map(([key,val])=>JSON.stringify(key)+':'+val).join(',')+'};';
         return {code:result,deps};
     }
-    async function bundle(sceneCode, sceneUrl) {
+    async function bundle(sceneCode, sceneUrl, withHand=false) {
         const done=new Map(), pending=new Set(), parts=[];
         const stub='offline:hand';
         const resolve=(specifier,base)=>{
@@ -45,7 +45,7 @@
             if(done.has(key)) return;
             if(pending.has(key)) throw Error('离线模块循环依赖');
             pending.add(key);
-            if(key===stub) parts.push('__modules["offline:hand"]={prepareHandAssets:()=>Promise.resolve(),createHandTracker:()=>Promise.reject(Error("离线作品不启用摄像头"))};');
+            if(key===stub) parts.push(withHand ? '__modules["offline:hand"]=window.__giftHandLoader;' : '__modules["offline:hand"]={prepareHandAssets:()=>Promise.resolve(),createHandTracker:()=>Promise.reject(Error("离线作品不启用摄像头"))};');
             else {
                 const mod=transformModule(await text(key),path=>resolve(path,key),false);
                 for(const dep of mod.deps) await visit(dep);
@@ -67,6 +67,96 @@
         if(src.split(old).length!==2) throw Error('离线作品模板不匹配，请刷新页面');
         return src.replace(old,()=>replacement);
     }
+    // Choose the portable CPU/no-SIMD build: one WASM binary, no runtime CDN.
+    // MediaPipe r160-era vendored library supports a preinstalled ModuleFactory.
+    // Passing wasmBinary and modelAssetBuffer avoids fetch() even on file://.
+    function makeHandEngine(vision, wasmLoader) {
+        const tail=/\bexport\s*\{([^{}]+)\}\s*;\s*(?:\/\/# sourceMappingURL=[^\r\n]*)?\s*$/;
+        const m=vision.match(tail);
+        if(!m || !m[1].includes('as HandLandmarker') || !vision.includes('!self.ModuleFactory') ||
+           !vision.includes('r.wasmLoaderPath') || !wasmLoader.includes('Module["wasmBinary"]')) {
+            throw Error('离线手势依赖版本不兼容，请先使用轻量版');
+        }
+        const names=m[1].split(',').map(x=>x.trim().split(/\s+as\s+/));
+        const hand=names.find(x=>x[1]==='HandLandmarker');
+        if(!hand)throw Error('未找到手势模型接口');
+        const moduleCode=vision.slice(0,m.index);
+        // Both factories are lazy: no camera, WASM initialization or GPU context
+        // until the recipient explicitly asks to enable gestures.
+        return 'window.__giftVisionFactory=function(){\n'+moduleCode+'\nreturn {HandLandmarker:'+hand[0]+'};\n};\n'+
+            'window.__giftWasmFactory=function(){\n'+wasmLoader.replace(/\/\/# sourceMappingURL=[^\r\n]*/g,'')+'\nreturn ModuleFactory;\n};';
+    }
+    function offlineHandLoader() {
+        let mp=null, factory=null, initializing=false, failedTimeout=false;
+        const decode=src=>{
+            const raw=atob(src.slice(src.indexOf(',')+1)), result=new Uint8Array(raw.length);
+            for(let i=0;i<raw.length;i++) result[i]=raw.charCodeAt(i);
+            return result;
+        };
+        const prepare=()=>Promise.resolve();
+        async function create(onProgress) {
+            if(initializing||failedTimeout) throw Error('识别引擎仍在初始化，请重新打开作品或使用触屏');
+            initializing=true;
+            let timer, expired=false;
+            try {
+                if(typeof WebAssembly!=='object')throw Error('浏览器不支持 WebAssembly');
+                if(onProgress)onProgress('正在初始化离线 CPU…');
+                if(!mp)mp=window.__giftVisionFactory();
+                if(!factory)factory=window.__giftWasmFactory();
+                const hand=window.__GIFT__.hand;
+                // Loader creates a fresh ModuleFactory per model. No URLs to external code.
+                self.Module=undefined;
+                self.ModuleFactory=options=>factory(Object.assign({},options,{wasmBinary:decode(hand.wasm)}));
+                const task=mp.HandLandmarker.createFromOptions({wasmBinaryPath:'gift:embedded-wasm'},{
+                    baseOptions:{modelAssetBuffer:decode(hand.model),delegate:'CPU'},runningMode:'VIDEO',numHands:1
+                });
+                const tracker=await Promise.race([Promise.resolve(task).then(t=>{
+                    if(expired){try{t.close();}catch(_){}return null;}return t;
+                }),new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;failedTimeout=true;reject(Error('离线识别初始化超时'));},45000);})]);
+                return {tracker,delegate:'离线 CPU'};
+            }finally {
+                clearTimeout(timer);initializing=false;
+                if(!expired){self.ModuleFactory=undefined;self.Module=undefined;}
+            }
+        }
+        window.__giftHandLoader={prepareHandAssets:prepare,createHandTracker:create};
+    }
+    async function packHandAssets() {
+        const [vision,loader,modelResponse,wasmResponse]=await Promise.all([
+            text(new URL('vendor/mediapipe/vision_bundle.mjs',root).href),
+            text(new URL('vendor/mediapipe/wasm/vision_wasm_nosimd_internal.js',root).href),
+            read(new URL('vendor/hand_landmarker.task',root).href),
+            read(new URL('vendor/mediapipe/wasm/vision_wasm_nosimd_internal.wasm',root).href)
+        ]);
+        const [model,wasm]=await Promise.all([modelResponse.blob(),wasmResponse.blob()]);
+        // Reject accidental HTML/error pages before creating a misleading offline gift.
+        const magic=new Uint8Array(await wasm.slice(0,4).arrayBuffer());
+        if(model.size<1024 || wasm.size<1024 || magic[0]!==0 || magic[1]!==97 || magic[2]!==115 || magic[3]!==109)
+            throw Error('离线手势资源不完整');
+        return {engine:makeHandEngine(vision,loader),data:{model:await dataURL(model),wasm:await dataURL(wasm)}};
+    }
+    function chooseGiftMode() {
+        return new Promise(resolve=>{
+            const overlay=document.createElement('div');
+            overlay.style.cssText='position:fixed;inset:0;z-index:10000;background:#000b;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
+            const panel=document.createElement('div');
+            panel.style.cssText='width:min(100%,420px);max-height:85vh;overflow:auto;background:#111b2b;color:#f0e5cc;border:1px solid #ffffff30;border-radius:18px;padding:20px;font:14px/1.6 system-ui;box-sizing:border-box';
+            panel.innerHTML='<h3 style="margin:0 0 8px">保存专属圣诞树</h3><p style="font-size:12px;color:#c4c9d3">两种版本都包含照片、音乐、电影光影，均可离线欣赏。</p>';
+            const finish=value=>{overlay.remove();resolve(value);};
+            for(const [label,value] of [['轻量分享版 · 触屏交互',false],['完整互动版 · 可选摄像头手势',true],['取消',null]]){
+                const b=document.createElement('button');b.type='button';b.textContent=label;
+                b.style.cssText='display:block;width:100%;padding:12px;margin:10px 0 0;border:1px solid #ffffff35;border-radius:10px;background:#21334a;color:#fff;font:inherit;cursor:pointer';
+                b.addEventListener('click',()=>finish(value),{once:true});panel.appendChild(b);
+            }
+            const note=document.createElement('p');note.style.cssText='font-size:11px;color:#b0b9c8;margin:12px 0 0';
+            note.textContent='完整版额外内嵌手势模型与推理引擎，文件明显更大；本地文件摄像头权限由浏览器决定，不支持时仍可触屏。';
+            panel.appendChild(note);overlay.appendChild(panel);
+            ['mousedown','touchstart'].forEach(type=>overlay.addEventListener(type,e=>e.stopPropagation()));
+            overlay.addEventListener('click',e=>{if(e.target===overlay)finish(null);});
+            document.body.appendChild(overlay);
+        });
+    }
+
     function offlineBoot() {
         window.onload=null;
         const gift=window.__GIFT__, by=id=>document.getElementById(id);
@@ -88,6 +178,8 @@
             const btn=by('init-btn');btn.removeAttribute('onclick');btn.style.display='block';btn.textContent='开始欣赏';
             by('gift-audio').hidden=!gift.audio;
             by('gift-next').hidden=!gift.photos.length;
+            by('gift-camera').hidden=!gift.hand;
+            by('gift-camera-retry').hidden=true;
             by('gift-credit').textContent=gift.audio&&gift.audio.credit?gift.audio.credit:'';
             btn.addEventListener('click',()=>{
                 // Keep the audio play call inside a real user gesture.
@@ -103,6 +195,15 @@
                 } catch(e){pause();by('sys-status').textContent='无法启动 3D：'+(e.message||e)+'。请使用系统浏览器或 Chrome / Safari 打开。';}
             },{once:true});
             by('gift-audio').addEventListener('click',()=>window.treeMusic.toggle());
+            if(gift.hand){
+                window.giftCameraUI=(status,action,retry)=>{
+                    by('gift-camera-note').textContent=status||'';
+                    by('gift-camera').textContent=action||'开启手势';
+                    by('gift-camera-retry').hidden=!retry;
+                };
+                by('gift-camera').addEventListener('click',()=>window.giftCameraToggle());
+                by('gift-camera-retry').addEventListener('click',()=>window.giftCameraRetry());
+            }
             by('gift-next').addEventListener('click',()=>window.giftNextPhoto());
             by('gift-tree').addEventListener('click',()=>window.giftToggleTree());
             by('gift-full').addEventListener('click',()=>{try{const el=document.documentElement;if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen();else if(el.requestFullscreen)el.requestFullscreen().catch(()=>{});else if(el.webkitRequestFullscreen)el.webkitRequestFullscreen();}catch(_){}});
@@ -115,6 +216,8 @@
         if(btn.disabled)return;
         btn.disabled=true; const original=btn.textContent;
         try {
+            const withHand=await chooseGiftMode();
+            if(withHand===null)return;
             const snapshot=window.getTreeGiftData();
             let used=0;
             const photos=[];
@@ -133,34 +236,40 @@
                 try {audio={data:await pack(new URL(snapshot.music.src,root).href,'audio'),loop:snapshot.music.loop,volume:snapshot.music.volume,credit:snapshot.music.credit||''};}
                 catch(e){throw Error('音乐未能离线打包：'+e.message+'。若为在线音频，请改用已下载的本地音乐或关闭音乐后导出。');}
             }
+            let handAssets=null;
+            if(withHand){btn.textContent='打包离线手势资源…';handAssets=await packHandAssets();}
             btn.textContent='打包3D引擎…';
             const sceneUrl=new URL(location.pathname,location.origin).href;
             const doc=new DOMParser().parseFromString(await text(sceneUrl),'text/html');
             const main=doc.querySelector('script[type="module"]');
             const setup=[...doc.querySelectorAll('script:not([src])')].find(e=>e.textContent.includes('let userPhotos = []'));
             if(!main||!setup)throw Error('未找到当前场景的离线模板');
-            let scene=main.textContent;
+            let scene=main.textContent.replace(/\r\n/g,'\n');
             // Use embedded config rather than URL parameters; no camera initialization.
             scene=scene.replace(/new URLSearchParams\(location\.search\)/g,'new URLSearchParams(window.__GIFT__.query)');
             scene=rewriteOnce(scene,"else if (!isCameraReady && !new URLSearchParams(window.__GIFT__.query).has('demo'))","else if (false)");
             scene+='\nwindow.giftToggleTree=()=>changeState(STATE.mode==="TREE"?"SCATTER":"TREE");\nwindow.giftNextPhoto=()=>{const ps=particleSystem.filter(p=>p.type==="PHOTO");if(!ps.length)return;STATE.photoIndex=(STATE.photoIndex+1)%ps.length;STATE.focusTarget=ps[STATE.photoIndex].mesh;STATE.mode="FOCUS";};\n';
+            if(withHand){
+                scene=rewriteOnce(scene,'            updateCameraSetup();\n            if (!diagVisible)', '            updateCameraSetup();\n            giftReportCamera();\n            if (!diagVisible)');
+                scene+='\n'+"\nlet giftCameraBusy=false,giftCameraRequested=false;\nfunction giftReportCamera(){\n    if(!giftCameraRequested||!window.giftCameraUI)return;\n    const live=!!(globalStream&&globalStream.getVideoTracks().some(t=>t.readyState==='live'));\n    const frame=live&&cameraHasFrame();\n    let status=DIAG.err||(!live?'摄像头未连接，可继续触屏':!frame?'等待摄像头画面…':handInitBusy?DIAG.model:handLandmarker?(DIAG.hand?'手势已识别':'手势已就绪，请将手放入画面'):DIAG.model);\n    if(giftCameraBusy&&!live)status='正在请求摄像头权限…';\n    window.giftCameraUI(status,live?(frame?'关闭手势':'手动启动画面'):'开启手势',live&&frame&&!handInitBusy&&(!handLandmarker||!DIAG.hand));\n}\nfunction giftStopCamera(){\n    releaseCameraStream();\n    cameraNeedsReconnect=false;cameraWaitSince=0;cameraLastFrameAt=0;lastVideoTime=-1;\n    STATE.hand.detected=false;DIAG.hand=false;DIAG.ext=0;DIAG.thumb=false;DIAG.pinch='—';DIAG.grab=false;\n    candAction=null;candSince=0;smoothPinch=null;pinchHeld=false;thumbHeld=false;focusReady=true;\n    document.getElementById('webcam-wrapper').style.opacity=0;\n    window.giftCameraUI('已关闭摄像头，仍可触屏操作','开启手势',false);\n    giftCameraRequested=false;\n}\nwindow.giftCameraToggle=async()=>{\n    if(giftCameraBusy||cameraReconnectBusy||cameraPageLeaving)return;\n    const live=!!(globalStream&&globalStream.getVideoTracks().some(t=>t.readyState==='live'));\n    if(live&&cameraHasFrame()){giftStopCamera();return;}\n    giftCameraRequested=true;giftCameraBusy=true;\n    window.giftCameraUI('正在请求摄像头或验证画面…','请稍候',false);\n    try{\n        if(!navigator.mediaDevices||typeof navigator.mediaDevices.getUserMedia!=='function')\n            throw Error('此浏览器不允许本地 HTML 使用摄像头，请使用触屏');\n        if(live){await manualCameraPlay();return;}\n        if(globalStream)releaseCameraStream();\n        const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:480},height:{ideal:360}}});\n        if(cameraPageLeaving||document.hidden){stream.getTracks().forEach(t=>t.stop());throw Error('请保持作品在前台后重试');}\n        globalStream=stream;isCameraReady=true;\n        const ready=await window.checkCameraStart(stream);\n        if(ready){\n            if(!handLandmarker&&!handInitBusy)await window.initMediaPipeModule(stream);\n            else {lastVideoTime=-1;lastDetectAt=0;startPredict();}\n        }\n    }catch(e){\n        releaseCameraStream();DIAG.err=(e.message||String(e))+'；仍可触屏欣赏';\n        document.getElementById('webcam-wrapper').style.opacity=0;\n    }finally{giftCameraBusy=false;giftReportCamera();}\n};\nwindow.giftCameraRetry=async()=>{\n    if(!globalStream||giftCameraBusy||handInitBusy)return;\n    if(!cameraHasFrame()){await window.giftCameraToggle();return;}\n    await resetHandTracking();giftReportCamera();\n};\n";
+            }
             let classic=rewriteOnce(setup.textContent,"const DEMO = new URLSearchParams(location.search).has('demo');","const DEMO = true;");
             // Keep declarations and touch handlers, but cancel the online startup path.
-            const code=await bundle(scene,sceneUrl);
-            const config={photos,audio,greeting:snapshot.greeting,query:snapshot.query};
+            const code=await bundle(scene,sceneUrl,withHand);
+            const config={photos,audio,greeting:snapshot.greeting,query:snapshot.query,hand:handAssets?handAssets.data:null};
             // The recipient can open the file offline, regardless of the sender's quality lock.
             doc.querySelectorAll('script').forEach(e=>e.remove());
             doc.querySelectorAll('a[href]').forEach(e=>{e.removeAttribute('href');e.removeAttribute('target');});
             doc.querySelectorAll('style').forEach(e=>{if(e.textContent.includes('@font-face'))e.textContent=e.textContent.replace(/@font-face\s*\{[^}]*\}/g,'');});
             doc.querySelectorAll('#gift-export').forEach(e=>e.remove());
             doc.querySelectorAll('link:not([href^="data:"])').forEach(e=>e.remove());
-            const policy=doc.createElement('meta');policy.httpEquiv='Content-Security-Policy';policy.content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";doc.head.prepend(policy);
+            const policy=doc.createElement('meta');policy.httpEquiv='Content-Security-Policy';policy.content="default-src 'none'; script-src 'unsafe-inline'"+(withHand?" 'wasm-unsafe-eval'":"")+"; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";doc.head.prepend(policy);
             doc.title=snapshot.greeting+' · 专属圣诞树';
             const style=doc.createElement('style');
-            style.textContent='#diag,#webcam-wrapper,#back-menu,#music-controls,#setup-screen{display:none!important} #gift-controls[hidden],#gift-controls button[hidden]{display:none!important} #gift-controls{position:fixed;z-index:220;bottom:max(12px,env(safe-area-inset-bottom));right:12px;max-width:calc(100vw - 24px);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;font:12px/1.4 system-ui;color:#efdfb8} #gift-controls button{border:1px solid #ffffff40;border-radius:16px;background:#101827e8;color:#f5ead3;padding:9px 12px;cursor:pointer;font:inherit} #gift-note,#gift-credit{width:100%;text-align:right;font-size:10px;opacity:.8;overflow-wrap:anywhere}';
+            style.textContent=(withHand?'#webcam-wrapper{bottom:96px!important;right:12px!important}':'#webcam-wrapper{display:none!important}')+' #diag,#back-menu,#music-controls,#setup-screen{display:none!important} #gift-controls[hidden],#gift-controls button[hidden]{display:none!important} #gift-controls{position:fixed;z-index:220;bottom:max(12px,env(safe-area-inset-bottom));right:12px;max-width:calc(100vw - 24px);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;font:12px/1.4 system-ui;color:#efdfb8} #gift-controls button{border:1px solid #ffffff40;border-radius:16px;background:#101827e8;color:#f5ead3;padding:9px 12px;cursor:pointer;font:inherit} #gift-note,#gift-credit,#gift-camera-note{width:100%;text-align:right;font-size:10px;opacity:.8;overflow-wrap:anywhere}';
             doc.head.appendChild(style);
             const controls=doc.createElement('div');controls.id='gift-controls';controls.hidden=true;
-            controls.innerHTML='<button id="gift-tree" type="button">聚拢 / 散开</button><button id="gift-next" type="button">下一张照片</button><button id="gift-audio" type="button">♫ 播放音乐</button><button id="gift-full" type="button">全屏</button><div id="gift-note"></div><div id="gift-credit"></div>';
+            controls.innerHTML='<button id="gift-tree" type="button">聚拢 / 散开</button><button id="gift-next" type="button">下一张照片</button><button id="gift-audio" type="button">♫ 播放音乐</button><button id="gift-full" type="button">全屏</button><button id="gift-camera" type="button" hidden>开启手势</button><button id="gift-camera-retry" type="button" hidden>重试识别</button><div id="gift-camera-note"></div><div id="gift-note"></div><div id="gift-credit"></div>';
             doc.body.appendChild(controls);
             const notice=doc.createComment('Starlit Christmas Tree / LiranStudio. Original: echoezy9527/christmas-tree-generated-by-gemini-3; upstream: wangxj26/starlit-christmas-tree. Apache-2.0. Three.js r160 Copyright 2010-2023 Three.js Authors (MIT).');
             doc.body.appendChild(notice);
@@ -170,10 +279,14 @@
             // User strings are data, never executable code.
             script(doc,'window.__GIFT__='+JSON.stringify(config).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')+';');
             script(doc,classic);
+            if(handAssets){
+                script(doc,handAssets.engine);
+                script(doc,'('+offlineHandLoader.toString()+')();');
+            }
             script(doc,code);
             script(doc,'('+offlineBoot.toString()+')();');
             const blob=new Blob(['<!doctype html>\n'+doc.documentElement.outerHTML],{type:'text/html;charset=utf-8'});
-            const name=(snapshot.greeting||'专属圣诞树').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,40)+' · 圣诞树.html';
+            const name=(snapshot.greeting||'专属圣诞树').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,40)+(withHand?' · 手势互动圣诞树.html':' · 圣诞树.html');
             const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
             btn.textContent='已生成 '+(blob.size/1048576).toFixed(1)+' MB';
             setTimeout(()=>{btn.textContent=original;},5000);
