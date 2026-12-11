@@ -59,7 +59,7 @@ async function importViewer(){
             const data=decodeGift(await file.text());
             await transfer(data);
             const url=new URL(data.theme,location.href);url.search=data.query;
-            url.searchParams.set('giftview','1');url.searchParams.set('v','photo15');
+            url.searchParams.set('giftview','1');url.searchParams.set('v','photo16');
             status.textContent='作品已读取，正在打开…';location.assign(url.href);
         }catch(e){status.textContent=e.message||String(e);input.disabled=false;input.value='';}
     });
@@ -118,7 +118,7 @@ async function receiveViewer(){
     }catch(e){
         status.textContent=e.message||String(e);
         start.textContent='返回作品打开器';
-        start.addEventListener('click',()=>location.assign('./gift-viewer.html?v=photo15'),{once:true});start.disabled=false;
+        start.addEventListener('click',()=>location.assign('./gift-viewer.html?v=photo16'),{once:true});start.disabled=false;
         return;
     }
     const touch=document.createElement('button');
@@ -151,7 +151,7 @@ async function receiveViewer(){
             setup.style.display='none';
             document.getElementById('gift-export').style.display='none';
             const back=document.getElementById('back-menu');
-            if(back){back.href='./gift-viewer.html?v=photo15';back.textContent='← 打开其他作品';}
+            if(back){back.href='./gift-viewer.html?v=photo16';back.textContent='← 打开其他作品';}
         }catch(e){
             launched=false;status.textContent='作品无法启动：'+(e.message||e);
             start.disabled=false;touch.disabled=false;
