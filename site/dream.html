@@ -744,7 +744,7 @@ h1 { word-break: break-word; }
             snow: { count: 480, speed: 0.9 },
             camera: { z: 52 }
         };
-        const STATE = { mode: 'TREE', focusTarget: null, hand: { detected: false, x: 0, y: 0 }, rotation: { x: 0, y: 0 }, photoIndex: -1, hasExpandedOnce: false, interactionEnabled: false };
+        const STATE = { mode: 'TREE', focusTarget: null, focusByHand: false, hand: { detected: false, x: 0, y: 0 }, rotation: { x: 0, y: 0 }, photoIndex: -1, hasExpandedOnce: false, interactionEnabled: false };
 
         let scene, camera, renderer, composer, mainGroup;
         let bloomPassRef = null;       // 画质调节需要改泛光通道
@@ -1800,12 +1800,34 @@ h1 { word-break: break-word; }
             const group = new THREE.Group();
             group.add(frame);
             group.add(photo);
+            group.userData.focusWidth = baseW + 0.16;
+            group.userData.focusHeight = baseH + 0.16;
             group.rotation.set(Math.random()*6, Math.random()*6, Math.random()*6);
             mainGroup.add(group);
             particleSystem.push(new Particle(group, 'PHOTO', false));
             photoGroups.push(group);
         }
 
+        // Reuse scratch objects. Only the selected photo receives camera-relative positioning.
+        const photoFocusWorld = new THREE.Vector3(), photoFocusLocal = new THREE.Vector3();
+        const photoFocusQuat = new THREE.Quaternion(), photoParentQuat = new THREE.Quaternion();
+        const photoScale = new THREE.Vector3();
+        function setPhotoForeground(group, active) {
+            if (!!group.userData.focusForeground === active) return;
+            group.userData.focusForeground = active;
+            group.children.forEach((child,index)=>{
+                const mat=child.material;
+                if (!mat) return;
+                if (active) {
+                    child.userData.normalFocusMaterial={transparent:mat.transparent,depthTest:mat.depthTest,depthWrite:mat.depthWrite,renderOrder:child.renderOrder};
+                    mat.transparent=true;mat.depthTest=false;mat.depthWrite=false;child.renderOrder=10000+index;
+                } else {
+                    const saved=child.userData.normalFocusMaterial;
+                    if(saved){mat.transparent=saved.transparent;mat.depthTest=saved.depthTest;mat.depthWrite=saved.depthWrite;child.renderOrder=saved.renderOrder;delete child.userData.normalFocusMaterial;}
+                }
+                mat.needsUpdate=true;
+            });
+        }
         class Particle {
             constructor(mesh, type, isDust) {
                 this.mesh = mesh;
@@ -1834,6 +1856,8 @@ h1 { word-break: break-word; }
             update(dt, mode, focusTargetMesh) {
                 let target = this.posTree;
                 let s = this.baseScale;
+                const focused = mode === 'FOCUS' && this.mesh === focusTargetMesh;
+                if(this.type === 'PHOTO') setPhotoForeground(this.mesh,focused);
 
                 if (mode === 'SCATTER') {
                     target = this.posScatter;
@@ -1844,11 +1868,20 @@ h1 { word-break: break-word; }
                     this.mesh.rotation.x *= 0.9; this.mesh.rotation.y *= 0.9; this.mesh.rotation.z *= 0.9;
                 } else if (mode === 'FOCUS') {
                     if (this.mesh === focusTargetMesh) {
-                        const desiredWorldPos = new THREE.Vector3(0, 2, 35);
-                        const invMatrix = new THREE.Matrix4().copy(mainGroup.matrixWorld).invert();
-                        target = desiredWorldPos.applyMatrix4(invMatrix);
-                        this.mesh.lookAt(camera.position);
-                        s = 4.5;
+                        // Fixed camera-relative depth works on both narrow phones and wide PCs.
+                        const distance=12;
+                        photoFocusWorld.set(0,0,-distance);
+                        camera.localToWorld(photoFocusWorld);
+                        photoFocusLocal.copy(photoFocusWorld);
+                        mainGroup.worldToLocal(photoFocusLocal);
+                        target=photoFocusLocal;
+                        camera.getWorldQuaternion(photoFocusQuat);
+                        mainGroup.getWorldQuaternion(photoParentQuat);
+                        photoFocusQuat.premultiply(photoParentQuat.invert());
+                        this.mesh.quaternion.slerp(photoFocusQuat,Math.min(1,8*dt));
+                        const viewH=2*distance*Math.tan(THREE.MathUtils.degToRad(camera.fov)*0.5);
+                        const viewW=viewH*camera.aspect;
+                        s=Math.min(viewW*0.78/this.mesh.userData.focusWidth,viewH*0.58/this.mesh.userData.focusHeight,6);
                     } else {
                         target = this.posScatter;
                         s = this.baseScale * 2.0;
@@ -1858,8 +1891,8 @@ h1 { word-break: break-word; }
                     this.mesh.rotation.z *= 0.95;
                 }
 
-                this.mesh.position.lerp(target, 2.5 * dt);
-                this.mesh.scale.lerp(new THREE.Vector3(s, s, s), 4.0 * dt);
+                this.mesh.position.lerp(target, Math.min(1,(focused ? 7 : 2.5)*dt));
+                this.mesh.scale.lerp(photoScale.set(s,s,s), Math.min(1,(focused ? 7 : 4)*dt));
             }
         }
 
@@ -1872,6 +1905,7 @@ h1 { word-break: break-word; }
             }
             STATE.mode = newState;
             STATE.focusTarget = null;
+            STATE.focusByHand = false;
         }
 
         function resizeScene() {
@@ -1914,6 +1948,7 @@ h1 { word-break: break-word; }
                         const p = particleSystem.find(p => p.mesh === obj);
                         if (p) {
                             STATE.mode = 'FOCUS';
+                            STATE.focusByHand = false;
                             STATE.focusTarget = p.mesh;
                             const photos = particleSystem.filter(pt => pt.type === 'PHOTO');
                             STATE.photoIndex = photos.indexOf(p);
@@ -1966,6 +2001,8 @@ h1 { word-break: break-word; }
                 '大拇指　　' + (DIAG.hand ? (DIAG.thumb ? '伸展' : '收拢') : '—') + '\n' +
                 '捏合比　　' + DIAG.pinch + '\n' +
                 '捏合状态　' + (DIAG.hand ? (DIAG.grab ? '已捏合' : '未捏合') : '—') + '\n' +
+                '捏合姿态　' + (DIAG.hand ? (DIAG.pinchPose ? '有效' : '不满足') : '—') + '\n' +
+                '照片数量　' + photoGroups.length + ' 张\n' +
                 '当前状态　' + STATE.mode + '\n' +
                 '画质档位　' + qualityLabel() + '\n' +
                 '推理耗时　' + Math.round(inferenceMs) + ' ms\n' +
@@ -2275,9 +2312,9 @@ h1 { word-break: break-word; }
         let candAction = null, candSince = 0;
         // 按时间防抖而非按帧数：识别频率变化时手感保持一致
         const STABLE_MS = 260;
-        const FOCUS_MS = 120;
+        const FOCUS_MS = 100;
         const RELEASE_MS = 180;
-        const PINCH_ENTER = 0.34, PINCH_HOLD = 0.48, PINCH_RELEASE = 0.58;
+        const PINCH_ENTER = 0.39, PINCH_HOLD = 0.52, PINCH_RELEASE = 0.62;
         let smoothPinch = null, pinchHeld = false, thumbHeld = false, lastHandAt = 0;
         let focusReady = true;
         let lastDetectAt = 0;
@@ -2311,9 +2348,16 @@ h1 { word-break: break-word; }
             // 捏合单独判断，不要求拇指伸展或食指完全伸直。
             const indexLength = Math.max(d(5,6)+d(6,7)+d(7,8),1e-6);
             const indexReach = d(5,8)/indexLength;
-            const pinchPose = d(8,0) >= d(5,0)*0.88 &&
-                (extended >= 2 ? indexReach >= 0.30 : indexReach >= 0.54 && d(8,5) >= width*0.35);
             const pinch = d(4,8)/Math.max(palm,width*0.9);
+            // A curved index finger is valid. For curled hands, require the thumb
+            // to approach the index tip more closely than the other fingertips,
+            // and distinguish an intentional pinch from a closed fist.
+            const nearestOther = Math.min(d(4,12), d(4,16), d(4,20));
+            const indexIsTarget = d(4,8) <= nearestOther*0.90;
+            const indexAway = d(8,0) >= d(5,0)*0.78 && d(8,5) >= width*0.18;
+            const pinchPose = extended >= 2
+                ? (indexReach >= 0.22 || indexIsTarget)
+                : (indexIsTarget && indexAway && indexReach >= 0.30);
             return {extended:extended+Number(thumbOpen), fingers:extended, thumbOpen, thumbReach, thumbScore, pinch, pinchPose};
         }
 
@@ -2376,10 +2420,12 @@ h1 { word-break: break-word; }
                             if (now - lastHandAt > 1200) { smoothPinch = null; pinchHeld = false; thumbHeld = false; candAction = null; candSince = 0; }
                             lastHandAt = now;
                             lastHandSeenAt = now;
-                            smoothPinch = smoothPinch === null ? g.pinch : smoothPinch * 0.45 + g.pinch * 0.55;
+                            const rawPinch = g.pinch;
+                            smoothPinch = smoothPinch === null ? rawPinch : smoothPinch * 0.30 + rawPinch * 0.70;
                             g.pinch = smoothPinch;
                             thumbHeld = thumbHeld ? g.thumbReach >= 0.58 && g.thumbScore >= -0.19 : g.thumbOpen;
-                            pinchHeld = pinchHeld ? g.pinch < PINCH_HOLD : (g.pinch < PINCH_ENTER && g.pinchPose);
+                            pinchHeld = pinchHeld ? g.pinch < PINCH_HOLD : (rawPinch < PINCH_ENTER && g.pinchPose);
+                            DIAG.pinchPose = g.pinchPose;
                             DIAG.hand = true; DIAG.ext = g.fingers + Number(thumbHeld); DIAG.thumb = thumbHeld; DIAG.pinch = g.pinch.toFixed(2); DIAG.grab = pinchHeld;
                             STATE.hand.detected = true;
                             STATE.hand.x = (lm[9].x - 0.5) * 2;
@@ -2399,6 +2445,7 @@ h1 { word-break: break-word; }
                                         const photos = particleSystem.filter(p => p.type === 'PHOTO');
                                         if (photos.length > 0) {
                                             STATE.mode = 'FOCUS';
+                                            STATE.focusByHand = true;
                                             focusReady = false;
                                             STATE.photoIndex = (STATE.photoIndex + 1) % photos.length;
                                             STATE.focusTarget = photos[STATE.photoIndex].mesh;
@@ -2412,8 +2459,15 @@ h1 { word-break: break-word; }
                         } else {
                             DIAG.hand = false; DIAG.ext = 0; DIAG.thumb = false; DIAG.pinch = '—';
                             STATE.hand.detected = false;
-                            smoothPinch = null; pinchHeld = false; thumbHeld = false; lastHandAt = 0; DIAG.grab = false;
-                            candAction = null; candSince = 0;
+                            // A single missed inference must not cancel an intentional grab.
+                            if (now-lastHandAt > 450) {
+                                smoothPinch = null; pinchHeld = false; thumbHeld = false; DIAG.grab = false;
+                                candAction = null; candSince = 0;
+                            }
+                            if (lastHandAt && now-lastHandAt > 1200) {
+                                if (STATE.mode === 'FOCUS' && STATE.focusByHand) changeState('SCATTER');
+                                lastHandAt = 0; focusReady = true;
+                            }
                         }
                     }
                 }
@@ -2513,6 +2567,7 @@ h1 { word-break: break-word; }
                 starSprite.light.intensity = 260 * solid;
             }
 
+            if(STATE.mode === 'FOCUS'){mainGroup.updateMatrixWorld(true);camera.updateMatrixWorld(true);}
             particleSystem.forEach(p => p.update(dt, STATE.mode, STATE.focusTarget));
             const drawStart = performance.now();
             composer.render();
@@ -2521,7 +2576,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=gift7">← 换个版本</a>
+    <a id="back-menu" href="./?v=pinch13">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
