@@ -572,7 +572,7 @@ h1 { word-break: break-word; }
             window.exportTreeGift();
         });
     </script>
-    <script src="./gift-viewer.js?v=immersive17"></script>
+    <script src="./gift-viewer.js?v=desktop18"></script>
     <script type="module">
         import * as THREE from './vendor/three/core/three.module.js';
         import { EffectComposer } from './vendor/three/addons/postprocessing/EffectComposer.js';
@@ -580,9 +580,26 @@ h1 { word-break: break-word; }
         import { UnrealBloomPass } from './vendor/three/addons/postprocessing/UnrealBloomPass.js';
         import { OutputPass } from './vendor/three/addons/postprocessing/OutputPass.js';
         import { RoomEnvironment } from './vendor/three/addons/environments/RoomEnvironment.js';
-        import { createPerf, scaleBloomPass, SPEC } from './perf.js?v=perf9';
+        import { createPerf, scaleBloomPass, SPEC } from './perf.js?v=desktop18';
         import { prepareHandAssets, createHandTracker } from './hand-loader.js';
         const SPEC_OF = function (tier) { return SPEC[tier] || SPEC.high; };
+        // Desktop-only pixel budget; mobile retains its exact previous DPR policy.
+        const DESKTOP_PIXELS={ultra:4200000,high:2400000,medium:1650000,low:1050000,potato:650000};
+        function scenePixelRatio(cap,tier){
+            const pr=Math.min(window.devicePixelRatio || 1,cap);
+            if(IS_MOBILE)return pr;
+            return Math.min(pr,Math.sqrt((DESKTOP_PIXELS[tier]||DESKTOP_PIXELS.high)/Math.max(1,window.innerWidth*window.innerHeight)));
+        }
+        // Keep a fractional deadline rather than rounding to a display refresh interval.
+        let desktopNextFrame=0;
+        function desktopFrameDue(now){
+            const interval=1000/60;
+            if(!desktopNextFrame||now-desktopNextFrame>250)desktopNextFrame=now;
+            if(now+0.65<desktopNextFrame)return false;
+            desktopNextFrame+=interval;
+            if(desktopNextFrame<now-interval)desktopNextFrame=now+interval;
+            return true;
+        }
 
         // ==========================================
         // PART 1: FIREWORKS（金 / 霞粉 / 丁香紫 / 银白）
@@ -828,8 +845,9 @@ h1 { word-break: break-word; }
             // 掉帧就自动降一档，流畅了再试着升回去；?q=high 可锁定档位
             PERF = createPerf({
                 canAdapt: () => !handInitBusy && !cameraReconnectBusy && !particles.length && !smokes.length,
-                apply: function (spec) {
-                    const pr = Math.min(window.devicePixelRatio || 1, spec.pixelRatioCap);
+                externalFrames: !IS_MOBILE,
+                apply: function (spec,tier) {
+                    const pr = scenePixelRatio(spec.pixelRatioCap,tier);
                     if (bloomPassRef) {
                         bloomPassRef.enabled = spec.bloom;
                         bloomPassRef.__scale = spec.bloomScale;
@@ -1725,7 +1743,7 @@ h1 { word-break: break-word; }
             // 却要白白占用显存与带宽。关掉是纯赚。
             renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: "high-performance" });
             renderer.setSize(window.innerWidth, window.innerHeight);
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_MOBILE ? 1.6 : 2));
+            renderer.setPixelRatio(IS_MOBILE ? Math.min(window.devicePixelRatio,1.6) : scenePixelRatio(1.85,'high'));
             renderer.toneMapping = THREE.ACESFilmicToneMapping;
             renderer.toneMappingExposure = 1.06;
             container.appendChild(renderer.domElement);
@@ -1993,7 +2011,7 @@ h1 { word-break: break-word; }
                 const cap = (PERF && window.__QUALITY__)
                     ? SPEC_OF(window.__QUALITY__.tier).pixelRatioCap
                     : (IS_MOBILE ? 1.6 : 2);
-                const pr = Math.min(window.devicePixelRatio || 1, cap);
+                const pr = scenePixelRatio(cap,window.__QUALITY__ ? window.__QUALITY__.tier : 'high');
                 renderer.setPixelRatio(pr);
                 renderer.setSize(window.innerWidth, window.innerHeight);
                 composer.setPixelRatio(pr);
@@ -2156,7 +2174,7 @@ h1 { word-break: break-word; }
             playHand.style.display = canManualPlay ? 'block' : 'none';
             retryHand.textContent = handRetryReload ? '重新进入（CPU 模式）' : (cameraNeedsReconnect || !globalStream || !globalStream.getVideoTracks().some(t => t.readyState === 'live') ? '重新连接摄像头' : '重试手势识别');
             diagText.textContent =
-                '版本　　　immersive17\n' +
+                '版本　　　desktop18\n' +
                 '摄像头　　' + (isCameraReady ? (video && video.readyState >= 2 && video.videoWidth && !video.paused ? '画面已就绪' : '已授权 / 等待画面') : '未连接') + '\n' +
                 '识别模型　' + DIAG.model + '\n' +
                 '视频帧　　' + (video && video.readyState >= 2 && !video.paused ? video.videoWidth + '×' + video.videoHeight : '等待画面') + '\n' +
@@ -2178,6 +2196,7 @@ h1 { word-break: break-word; }
                 '画质档位　' + qualityLabel() + '\n' +
                 '推理耗时　' + Math.round(inferenceMs) + ' ms\n' +
                 '绘制提交　' + Math.round(drawMs) + ' ms\n' +
+                (!IS_MOBILE && renderer ? '渲染尺寸　'+renderer.domElement.width+'×'+renderer.domElement.height+' · 60 FPS目标\n' : '') +
                 '烟花粒子　' + particles.length +
                 (DIAG.err ? '\n错误　　　' + DIAG.err : '');
             diagText.style.cssText = 'display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-width:min(320px,78vw)';
@@ -2569,7 +2588,8 @@ h1 { word-break: break-word; }
 
                 const now = performance.now();
                 // 按画质档位限频：低档位下识别频率跟着降，不再每帧都跑模型
-                const hz = (window.__QUALITY__ && SPEC_OF(window.__QUALITY__.tier).detectHz) || 20;
+                const tierHz = (window.__QUALITY__ && SPEC_OF(window.__QUALITY__.tier).detectHz) || 20;
+                const hz = IS_MOBILE ? tierHz : Math.min(tierHz,15);
                 const minGap = 1000 / hz;
                 // 推理实际耗时参与限频；长推理后留出更多主线程时间给渲染。
                 const adaptiveGap = Math.max(minGap, Math.min(220, inferenceMs * 2.8));
@@ -2682,10 +2702,11 @@ h1 { word-break: break-word; }
         }
 
         // ---------- 主循环 ----------
-        function animate() {
+        function animate(frameNow) {
             requestAnimationFrame(animate);
             if(!document.hidden)updateImmersive(performance.now());
-            if (document.hidden || cameraReconnectBusy) return;
+            if (document.hidden || cameraReconnectBusy) { desktopNextFrame=0; return; }
+            if(!IS_MOBILE && !desktopFrameDue(frameNow))return;
             const dt = Math.min(clock.getDelta(), 0.05);
             const t = clock.elapsedTime;
 
@@ -2773,12 +2794,13 @@ h1 { word-break: break-word; }
             const restoreBloom=bloomPassRef.enabled;
             if(focusNow<focusBloomUntil)bloomPassRef.enabled=false;
             try{composer.render();}finally{bloomPassRef.enabled=restoreBloom;}
+            if(!IS_MOBILE && PERF)PERF.frame(frameNow);
             const drawCost = performance.now()-drawStart;
             drawMs = drawMs ? drawMs*0.85+drawCost*0.15 : drawCost;
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=immersive17">← 换个版本</a>
+    <a id="back-menu" href="./?v=desktop18">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
