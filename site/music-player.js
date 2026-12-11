@@ -154,7 +154,15 @@
     player.addEventListener('pause', syncButtons);
     player.addEventListener('ended', () => { if (!activeSrc) return; clearWatch(); status('音乐播放结束'); syncButtons(); });
     player.addEventListener('error', () => { if (!activeSrc || !player.error) return; clearWatch(); status('无法播放此音频，可能是链接、网络、格式或平台限制。'); syncButtons(); });
-    window.treeMusic = { changeMode, sourceChanged, selectFile, settingsChanged, setEnabled, preview:toggle, toggle, start, stop };
+    // Snapshot only the selected audio source/settings; no data is uploaded.
+    function exportSelection() {
+        const src=source();
+        if (!src) return null;
+        const track=byId('music-source').value==='builtin' ? BUILTIN_TRACKS[Number(byId('music-track').value)] : null;
+        return {src,volume:Math.max(0,Math.min(100,Number(byId('music-volume').value)||0))/100,
+            loop:byId('music-loop').checked,credit:track ? track.title+' · '+track.credit+' · '+track.source : ''};
+    }
+    window.treeMusic = { changeMode, sourceChanged, selectFile, settingsChanged, setEnabled, preview:toggle, toggle, start, stop, exportSelection };
     // The script runs after the setup elements are present.
     const trackSelect = byId('music-track');
     if (BUILTIN_TRACKS.length) {
