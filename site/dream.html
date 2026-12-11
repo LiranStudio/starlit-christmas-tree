@@ -2002,6 +2002,7 @@ h1 { word-break: break-word; }
                 '捏合比　　' + DIAG.pinch + '\n' +
                 '捏合状态　' + (DIAG.hand ? (DIAG.grab ? '已捏合' : '未捏合') : '—') + '\n' +
                 '捏合姿态　' + (DIAG.hand ? (DIAG.pinchPose ? '有效' : '不满足') : '—') + '\n' +
+                '手势判断　' + (DIAG.hand ? (DIAG.fist ? '握拳' : DIAG.grab ? '捏合' : DIAG.ext >= 4 ? '张手' : '松开/过渡') : '—') + '\n' +
                 '照片数量　' + photoGroups.length + ' 张\n' +
                 '当前状态　' + STATE.mode + '\n' +
                 '画质档位　' + qualityLabel() + '\n' +
@@ -2361,11 +2362,23 @@ h1 { word-break: break-word; }
             return {extended:extended+Number(thumbOpen), fingers:extended, thumbOpen, thumbReach, thumbScore, pinch, pinchPose};
         }
 
+        // 闭拳与弯曲食指捏合分开判断：只有接近指尖的有效捏合才可覆盖握拳。
+        function isFistGesture(g, rawPinch) {
+            return g.fingers <= 1 && (!g.pinchPose || rawPinch >= 0.46);
+        }
+        function nextPinchHeld(g, rawPinch, wasHeld) {
+            if (g.fist) return false;
+            return wasHeld ? g.pinch < PINCH_HOLD && (g.pinchPose || rawPinch < 0.30)
+                : rawPinch < PINCH_ENTER && g.pinchPose;
+        }
         function decideAction(g) {
-            // 捏合/松开使用不同阈值，避免手指轻微抖动导致照片跳回。
-            if (STATE.mode === 'FOCUS') return g.pinch > PINCH_RELEASE ? 'SCATTER' : null;
+            // 明确握拳优先于照片聚焦；不让 FOCUS 吞掉聚拢指令。
+            if (g.fist) return 'TREE';
+            if (STATE.mode === 'FOCUS') {
+                return !pinchHeld || g.pinch > PINCH_RELEASE ? 'SCATTER' : null;
+            }
             if (g.pinch > PINCH_RELEASE) focusReady = true;
-            const hasPhoto = particleSystem.some(function (p) { return p.type === 'PHOTO'; });
+            const hasPhoto = photoGroups.length > 0;
             if (pinchHeld && hasPhoto) return focusReady ? 'FOCUS' : null;
             if (g.fingers >= 4) return 'SCATTER';
             if (g.fingers <= 1) return 'TREE';
@@ -2424,7 +2437,9 @@ h1 { word-break: break-word; }
                             smoothPinch = smoothPinch === null ? rawPinch : smoothPinch * 0.30 + rawPinch * 0.70;
                             g.pinch = smoothPinch;
                             thumbHeld = thumbHeld ? g.thumbReach >= 0.58 && g.thumbScore >= -0.19 : g.thumbOpen;
-                            pinchHeld = pinchHeld ? g.pinch < PINCH_HOLD : (rawPinch < PINCH_ENTER && g.pinchPose);
+                            g.fist = isFistGesture(g,rawPinch);
+                            pinchHeld = nextPinchHeld(g,rawPinch,pinchHeld);
+                            DIAG.fist = g.fist;
                             DIAG.pinchPose = g.pinchPose;
                             DIAG.hand = true; DIAG.ext = g.fingers + Number(thumbHeld); DIAG.thumb = thumbHeld; DIAG.pinch = g.pinch.toFixed(2); DIAG.grab = pinchHeld;
                             STATE.hand.detected = true;
@@ -2451,7 +2466,7 @@ h1 { word-break: break-word; }
                                             STATE.focusTarget = photos[STATE.photoIndex].mesh;
                                         }
                                     } else {
-                                        if (STATE.mode === 'FOCUS' && act === 'SCATTER') focusReady = true;
+                                        if (STATE.mode === 'FOCUS' && (act === 'SCATTER' || act === 'TREE')) focusReady = true;
                                         changeState(act);
                                     }
                                     candAction = null; candSince = 0;
@@ -2577,7 +2592,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=pinch13">← 换个版本</a>
+    <a id="back-menu" href="./?v=pinch14">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
