@@ -311,8 +311,14 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
-                <h3>捏合抓取照片 · 前景聚焦修复</h3>
+                <h3>握拳优先 · 照片释放修复</h3>
                 <div class="release-date">2026.12.11 · 当前版本</div>
+                <ul><li>明确握拳优先退出照片聚焦并聚拢树；已松开的捏合不再被旧距离阈值锁在 FOCUS。</li><li>保留自然弯曲食指捏合及防抖，诊断增加手势判断。三套场景各通过 12 项状态模拟测试；摄像头、画质和渲染循环未改动。</li></ul>
+                <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/01f1d767585d432a3a3f661ec1c99b11839586c9" target="_blank" rel="noopener noreferrer">查看相关提交</a>
+            </article>
+            <article class="release-item">
+                <h3>捏合抓取照片 · 前景聚焦修复</h3>
+                <div class="release-date">2026.12.11 · 照片聚焦修复</div>
                 <ul><li>放宽自然弯曲食指的捏合条件，保留握拳防误触；短时跟踪丢失时保持抓取状态，松开后可继续抓取下一张。</li><li>照片改用相机相对位置与屏幕比例计算前景大小，避免手机竖屏照片过小或被粒子遮挡；聚焦结束恢复原材质。</li><li>诊断面板增加捏合姿态及照片数量；摄像头授权、电影光影与 perf9 画质策略保持不变。</li></ul>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/ec9e84e18f921e30c350538574915fe28c64a3a1" target="_blank" rel="noopener noreferrer">查看相关提交</a>
             </article>
@@ -646,7 +652,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    url.searchParams.set('v', 'pinch13');
+    url.searchParams.set('v', 'pinch14');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
