@@ -26,7 +26,7 @@
             radial-gradient(56vw 44vh at 88% 9%, rgba(255, 150, 190, 0.05), transparent 72%),
             radial-gradient(80vw 60vh at 50% 100%, rgba(90, 60, 30, 0.16), transparent 75%);
     }
-    #stars { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+    #stars { position: fixed; inset: 0; width:100%; height:100%; z-index: 0; pointer-events: none; }
 
     .wrap {
         position: relative; z-index: 1;
@@ -219,6 +219,27 @@
     .custom-actions button { flex:1; min-height:44px; border:1px solid #ffffff22; border-radius:8px; background:transparent; color:#d9ccb3; cursor:pointer; font:inherit; }
     .custom-actions .enter { background:#efd39e; color:#251d10; border-color:#efd39e; }
     @media(max-width:640px) { .wrap { padding-top:76px; } .quality-menu { padding:4px 9px; } button.card { width:100%; } }
+    /* 体验优先：主题、礼物与项目说明分层。 */
+    main { margin:0 auto 5vh; }
+    .experience-hint { margin:20px auto 12px; color:#aaa296; font:13px/1.8 system-ui,sans-serif; }
+    .gift-entry { display:inline-flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:5px 12px; min-height:44px; padding:10px 16px; border:1px solid #d9bd8740; border-radius:10px; color:#ead3a7; text-decoration:none; font:14px/1.5 system-ui,sans-serif; }
+    .gift-entry span { color:#aaa296; font-size:12px; }
+    .gift-entry:hover { border-color:#d9bd87; background:#ffffff08; }
+    .gift-entry:focus-visible, .card:focus-visible, .custom-actions button:focus-visible { outline:2px solid #f5dca8; outline-offset:4px; }
+    .about { margin-bottom:0; }
+    .foot { margin-top:4vh; }
+    @media(max-width:640px) {
+        .grid .card { display:grid; grid-template-columns:78px minmax(0,1fr); grid-template-rows:auto auto; column-gap:16px; row-gap:4px; align-content:center; min-height:126px; }
+        .grid .card .art { grid-column:1; grid-row:1 / 3; }
+        .grid .card .name { grid-column:2; grid-row:1; align-self:end; }
+        .grid .card .sub2 { grid-column:2; grid-row:2; align-self:start; line-height:1.5; margin:0; }
+        .grid .card .key { display:none; }
+        .experience-hint { font-size:12px; }
+    }
+    @media(prefers-reduced-motion:reduce) {
+        .card, .card::after, .go, .about-links a { transition:none; }
+        .card:hover, .card:focus-visible { transform:none; }
+    }
 </style>
 </head>
 <body>
@@ -295,7 +316,13 @@
 
 <div class="wrap">
     <h1 id="page-title">Merry Christmas</h1>
-    <p class="sub">选一棵树开始 · 按数字键也可直接进入</p>
+    <p class="sub">选择一棵树，让回忆在星光中亮起</p>
+    <main aria-label="选择圣诞树">
+        <div class="grid" id="grid"></div>
+        <noscript><p class="experience-hint">请启用 JavaScript 后体验互动圣诞树。</p></noscript>
+        <p class="experience-hint">手势、鼠标或触屏均可体验 · 支持添加照片与音乐</p>
+        <a class="gift-entry" href="./gift-viewer.html?v=polish19">打开收到的圣诞树 <span>HTML 礼物 · 摄像头兼容入口 →</span></a>
+    </main>
 
     <!-- ============================================================
          简介区块
@@ -311,8 +338,13 @@
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
             <article class="release-item">
+                <h3>首页体验 · 入口与移动端布局</h3>
+                <div class="release-date">2026.12.15 · 首页精修</div>
+                <ul><li>主题选择移到项目说明之前，礼物 HTML 入口提前；移动端卡片名称及说明独立排列。</li><li>加强键盘焦点显示，避免浏览器组合键误触主题，限制超大屏背景画布内存并合并连续重绘；保留原有场景版本。</li></ul>
+            </article>
+            <article class="release-item">
                 <h3>星光序章 · 电影化照片过渡</h3>
-                <div class="release-date">2026.12.15 · 当前版本</div>
+                <div class="release-date">2026.12.15 · polish19</div>
                 <ul><li>首次进入场景时播放约 2.8 秒的粒子聚拢、星光渐亮与祝福淡入；可以跳过，正常手势或触屏切换状态时不等待开场结束。</li><li>高清原图加入柔和淡入淡出、轻微星光边缘及背景压暗，快速切换时取消旧动画，避免残留画面；保留原图比例与加载失败回退。</li><li>尊重系统减少动态效果设置；不增加粒子数量、WebGL 渲染通道或外部服务，沿用 desktop18 性能策略及现有手势逻辑。</li></ul>
                 <a class="release-source" href="https://github.com/LiranStudio/starlit-christmas-tree/commit/e8a59f293ee2caced79613e98c71326fd3605800" target="_blank" rel="noopener noreferrer">查看相关提交</a>
             </article>
@@ -507,8 +539,6 @@
         <div class="about-links" id="about-links"></div>
     </section>
 
-    <div class="grid" id="grid"></div>
-
     <p class="foot">
         手势：握拳聚成树 · 张手散作星尘 · 移动手掌转视角 · 捏合抓一张照片<br>
         没有摄像头会自动降级为鼠标点击 · <code>H</code> 隐藏界面 · <code>D</code> 显示诊断面板<br>
@@ -693,6 +723,7 @@ const themeLinks = [];
 THEMES.forEach((t, i) => {
     const a = document.createElement('a');
     a.className = 'card';
+    a.setAttribute('aria-label', '进入' + t.name + '圣诞树');
     a.href = sceneUrl(t.file);
     a.style.setProperty('--accent', t.accent);
     a.style.setProperty('--glow', t.glow);
@@ -729,6 +760,7 @@ function mixHex(hex, target, ratio) {
 const customCard = document.createElement('button');
 customCard.type = 'button';
 customCard.className = 'card';
+customCard.setAttribute('aria-label', '自定义圣诞树配色');
 function updateCustomPreview() {
     const p = palette();
     const t = { pal:[mixHex(p.tree,'black',.65),mixHex(p.tree,'black',.32),p.tree,p.lights,p.star,mixHex(p.lights,'white',.3)] };
@@ -765,7 +797,9 @@ addEventListener('pageshow', () => {
 });
 document.addEventListener('keydown', (e) => {
     if (dialog.open || (e.target && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName))) return;
-    const n = parseInt(e.key, 10);
+    if (e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.target?.isContentEditable) return;
+    if (!/^[1-4]$/.test(e.key)) return;
+    const n = Number(e.key);
     if (n >= 1 && n <= THEMES.length) location.href = sceneUrl(THEMES[n - 1].file);
     else if (n === 4) openCustom();
 });
@@ -774,9 +808,17 @@ document.addEventListener('keydown', (e) => {
 (function () {
     const c = document.getElementById('stars');
     const ctx = c.getContext('2d');
+    if (!ctx) return;
+    let resizeFrame = 0;
     function draw() {
-        c.width = innerWidth; c.height = innerHeight;
-        const n = Math.round(innerWidth * innerHeight / 9000);
+        resizeFrame = 0;
+        const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+        const scale = Math.min(1, Math.sqrt(4000000 / (w * h)));
+        const width = Math.max(1, Math.floor(w * scale)), height = Math.max(1, Math.floor(h * scale));
+        if (c.width === width && c.height === height && c.dataset.drawn) return;
+        c.width = width; c.height = height;
+        c.dataset.drawn = '1';
+        const n = Math.min(500, Math.round(w * h / 9000));
         for (let i = 0; i < n; i++) {
             const x = Math.random() * c.width;
             const y = Math.random() * c.height * 0.92;
@@ -787,9 +829,8 @@ document.addEventListener('keydown', (e) => {
         }
     }
     draw();
-    addEventListener('resize', draw);
+    addEventListener('resize', () => { if (!resizeFrame) resizeFrame = requestAnimationFrame(draw); }, { passive:true });
 })();
 </script>
-<div style="text-align:center;padding:12px 12px 24px"><a href="./gift-viewer.html?v=polish19" style="color:#d9bd87;font-size:13px">打开收到的圣诞树 HTML · 摄像头兼容入口</a></div>
 </body>
 </html>
