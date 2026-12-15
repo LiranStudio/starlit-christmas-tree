@@ -171,7 +171,22 @@ h1 { word-break: break-word; }
         body.scene-intro #main-title{animation:scene-intro-title 2.8s ease-out both}
         @keyframes scene-intro-veil{0%{opacity:1}20%{opacity:.68}100%{opacity:0}}
         @keyframes scene-intro-title{0%,32%{opacity:0;transform:translateY(7px)}100%{opacity:.95;transform:translateY(0)}}
-        #canvas-container::after{background:rgba(2,6,14,.25);transition:opacity .32s ease}
+        #canvas-container::after{background:radial-gradient(ellipse at 50% 50%,rgba(2,6,14,.22),rgba(2,6,14,.56));transition:opacity .32s ease}
+        body.photo-polish-focus #ui-layer{opacity:.16}
+        .creation-heading{font-size:22px;font-weight:400;letter-spacing:2px;margin:0 0 8px}
+        .creation-subtitle{font:12px/1.65 system-ui,sans-serif;opacity:.76;margin:0 0 18px}
+        #setup-screen .setup-group{margin-bottom:15px}
+        .primary-photo{width:100%;min-height:44px}
+        .setup-fold{border:1px solid #ffffff22;border-radius:8px;padding:8px 10px;text-align:left}
+        .setup-fold summary{cursor:pointer;font:13px/1.6 system-ui,sans-serif;min-height:28px;display:list-item}
+        .setup-fold[open] summary{margin-bottom:9px}
+        .photo-fold{margin-top:8px}
+        .photo-fold .creation-subtitle{margin:7px 0 0}
+        .advanced-fold{margin-bottom:13px}
+        .advanced-fold .setup-group:last-child{margin-bottom:4px!important}
+        #diag summary{pointer-events:auto;cursor:pointer;white-space:normal;min-height:24px}
+        #diag details[open]{max-height:55vh;overflow:auto;pointer-events:auto}
+        @media(prefers-reduced-motion:reduce){body.photo-polish-focus #ui-layer{transition:none}}
         body.photo-polish-focus #canvas-container::after{opacity:1}
         #scene-intro-skip{position:fixed;z-index:82;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);padding:8px 15px;border-radius:999px;border:1px solid #d9c49c55;background:#0c1421dc;color:#edddbb;font:12px/1.4 system-ui;cursor:pointer}
         #scene-intro-skip[hidden]{display:none!important}
@@ -236,36 +251,29 @@ h1 { word-break: break-word; }
     <!-- 2. SETUP SCREEN -->
     <div id="setup-screen" class="fullscreen-overlay" style="z-index: 150; display: none;">
         <div class="setup-container">
-            <h2 style="margin-bottom: 30px; font-weight: 400; letter-spacing: 6px;">圣 诞 设 置</h2>
+            <h2 class="creation-heading">制作你的圣诞树</h2>
+            <p class="creation-subtitle">留下祝福、照片和音乐，一起点亮星光。</p>
 
-            <div id="cinema-setup-group" class="setup-group" hidden>
-                <label for="cinema-setup" style="display:flex;align-items:center;justify-content:space-between;gap:12px;color:#efd9a8;font-size:14px;cursor:pointer">
-                    <span>电影光影模式</span><input id="cinema-setup" type="checkbox" style="width:21px;height:21px;accent-color:#d8b474;cursor:pointer">
-                </label>
-                <div style="font-size:12px;line-height:1.6;margin-top:6px;color:#b8b0a0">午夜深海、冰蓝轮廓与月白星芒。进入场景后仍可随时切换。</div>
-            </div>
             <div class="setup-group">
-                <label for="immersive-setup" style="display:flex;align-items:center;justify-content:space-between;gap:12px;color:#efd9a8;font-size:14px;cursor:pointer">
-                    <span>沉浸显示 · 自动清屏</span><input id="immersive-setup" type="checkbox" checked style="width:21px;height:21px;accent-color:#d8b474;cursor:pointer">
-                </label>
-                <div style="font-size:12px;line-height:1.6;margin-top:6px;color:#b8b0a0">手势稳定后自动隐藏控制按钮及诊断；点击空白处可切换显示，摄像头预览保留。</div>
-            </div>
-            <div class="setup-group">
-                <label class="setup-label">祝福语</label>
+                <label class="setup-label" for="greeting-input">祝福语</label>
                 <input type="text" id="greeting-input" class="setup-input" placeholder="Merry Christmas" value="Merry Christmas" maxlength="25">
             </div>
 
             <div class="setup-group">
-                <label class="setup-label">添加照片（支持多选、分批追加）</label>
-                <div class="file-input-wrapper" style="display:flex;gap:8px;flex-wrap:wrap">
-                    <button type="button" class="file-btn" id="photo-btn" style="flex:1;min-width:110px" onclick="document.getElementById('photo-input').click()">选择多张图片</button>
-                    <button type="button" class="file-btn" style="flex:1;min-width:110px" onclick="document.getElementById('photo-files-input').click()">从文件多选</button>
-                    <input type="file" id="photo-input" multiple accept="image/*" style="display: none;" onchange="handleSetupFiles(this, 'photo-btn')">
-                    <input type="file" id="photo-files-input" multiple style="display: none;" onchange="handleSetupFiles(this, 'photo-btn')">
-                    <button type="button" class="file-btn" style="flex-basis:100%" onclick="document.getElementById('photo-zip-input').click()">ZIP 批量导入（单选浏览器备用）</button>
-                    <input type="file" id="photo-zip-input" accept=".zip,application/zip,application/x-zip-compressed" style="display:none" onchange="importPhotoZip(this)">
-                </div>
-                <div id="photo-status" role="status" aria-live="polite" style="font-size:12px;line-height:1.5;margin-top:6px;color:inherit;opacity:.85;white-space:normal">已添加 0 张。若相册和文件均只能单选，可选择 ZIP 照片压缩包一次导入。</div>
+                <span class="setup-label">添加照片（可选）</span>
+                <button type="button" class="file-btn primary-photo" id="photo-btn" onclick="document.getElementById('photo-input').click()">选择多张图片</button>
+                <input type="file" id="photo-input" multiple accept="image/*" style="display:none" onchange="handleSetupFiles(this, 'photo-btn')">
+                <details class="setup-fold photo-fold">
+                    <summary>其他导入方式</summary>
+                    <div class="file-input-wrapper" style="display:flex;gap:8px;flex-wrap:wrap">
+                        <button type="button" class="file-btn" style="flex:1;min-width:110px" onclick="document.getElementById('photo-files-input').click()">从文件多选</button>
+                        <input type="file" id="photo-files-input" multiple style="display:none" onchange="handleSetupFiles(this, 'photo-btn')">
+                        <button type="button" class="file-btn" style="flex:1;min-width:110px" onclick="document.getElementById('photo-zip-input').click()">ZIP 批量导入</button>
+                        <input type="file" id="photo-zip-input" accept=".zip,application/zip,application/x-zip-compressed" style="display:none" onchange="importPhotoZip(this)">
+                    </div>
+                    <p class="creation-subtitle">相册不能多选时，可用文件或 ZIP 导入。</p>
+                </details>
+                <div id="photo-status" role="status" aria-live="polite" style="font-size:12px;line-height:1.5;margin-top:6px;color:inherit;opacity:.85;white-space:normal">已添加 0 张 · 支持分批追加</div>
             </div>
 
             <div class="setup-group">
@@ -275,12 +283,12 @@ h1 { word-break: break-word; }
                         <input type="checkbox" id="music-enabled" role="switch" checked aria-label="开启背景音乐" onchange="window.treeMusic.setEnabled()" style="width:18px;height:18px;margin:0;accent-color:#8fb6e5">
                         <span id="music-enabled-label">开启</span>
                     </label>
-                    <a href="https://163cn.tv/bmXpIBEM" target="_blank" rel="noopener noreferrer" aria-label="查看推荐音乐 Afterlight，赵力冉，网易云音乐（外部链接）" title="推荐音乐 · Afterlight / 赵力冉" style="color:inherit;opacity:.76;font-size:12px;text-decoration:none;border-bottom:1px solid currentColor;padding:2px 0;white-space:nowrap">Afterlight · 查看来源 ↗</a>
                 </div>
                 <details id="music-settings" style="margin-top:8px;border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:9px 11px">
                     <summary style="cursor:pointer;font-size:13px;line-height:1.5;opacity:.88;list-style-position:inside">选择歌曲 / 自定义音乐</summary>
                     <div style="margin-top:10px">
-                        <label for="music-source" style="font-size:12px;opacity:.8">音乐来源</label>
+                    <a href="https://163cn.tv/bmXpIBEM" target="_blank" rel="noopener noreferrer" aria-label="查看推荐音乐 Afterlight，赵力冉，网易云音乐（外部链接）" title="推荐音乐 · Afterlight / 赵力冉" style="color:inherit;opacity:.76;font-size:12px;text-decoration:none;border-bottom:1px solid currentColor;padding:2px 0;white-space:nowrap">Afterlight · 查看来源 ↗</a>
+                        <label for="music-source" style="display:block;margin-top:8px;font-size:12px;opacity:.8">音乐来源</label>
                         <select class="setup-input" id="music-source" style="width:100%;box-sizing:border-box;color-scheme:dark" onchange="window.treeMusic.changeMode()">
                             <option value="none">不播放音乐</option>
                             <option value="local">本地音乐文件</option>
@@ -307,13 +315,29 @@ h1 { word-break: break-word; }
                 </details>
             </div>
 
+            <details class="setup-fold advanced-fold">
+                <summary>更多体验设置</summary>
+            <div id="cinema-setup-group" class="setup-group" hidden>
+                <label for="cinema-setup" style="display:flex;align-items:center;justify-content:space-between;gap:12px;color:#efd9a8;font-size:14px;cursor:pointer">
+                    <span>电影光影模式</span><input id="cinema-setup" type="checkbox" style="width:21px;height:21px;accent-color:#d8b474;cursor:pointer">
+                </label>
+                <div style="font-size:12px;line-height:1.6;margin-top:6px;color:#b8b0a0">午夜深海、冰蓝轮廓与月白星芒。进入场景后仍可随时切换。</div>
+            </div>
+            <div class="setup-group">
+                <label for="immersive-setup" style="display:flex;align-items:center;justify-content:space-between;gap:12px;color:#efd9a8;font-size:14px;cursor:pointer">
+                    <span>沉浸显示 · 自动清屏</span><input id="immersive-setup" type="checkbox" checked style="width:21px;height:21px;accent-color:#d8b474;cursor:pointer">
+                </label>
+                <div style="font-size:12px;line-height:1.6;margin-top:6px;color:#b8b0a0">手势稳定后自动隐藏控制按钮及诊断；点击空白处可切换显示，摄像头预览保留。</div>
+            </div>
+            </details>
+
             <div id="camera-setup-check" class="setup-group" hidden style="margin-top:12px">
                 <label class="setup-label">摄像头兼容性</label>
                 <div id="camera-setup-status" role="status" style="font-size:12px;line-height:1.6;margin:5px 0">正在检查画面…</div>
                 <button id="camera-setup-play" type="button" class="file-btn" style="width:100%">手动启动摄像头画面</button>
                 <button id="camera-setup-reconnect" type="button" class="file-btn" style="width:100%;margin-top:6px">重新连接摄像头</button>
             </div>
-            <button type="button" class="action-btn" id="start-experience-btn" onclick="finishSetupAndReveal()">开 始</button>
+            <button type="button" class="action-btn" id="start-experience-btn" onclick="finishSetupAndReveal()">点亮圣诞树</button>
         </div>
     </div>
 
@@ -451,9 +475,9 @@ h1 { word-break: break-word; }
                 (photosPending ? ' · 正在读取 ' + photosPending + ' 张' : '') +
                 (photoFailures ? ' · ' + photoFailures + ' 张读取失败或格式不支持' : '') +
                 (zipPending ? ' · 正在解压 ZIP' : '') + (zipError ? ' · ' + zipError : '') +
-                '。可多选、分批追加或导入 ZIP。';
+                ' · 支持分批追加';
             start.disabled = photosPending > 0 || zipPending > 0;
-            start.textContent = start.disabled ? '正在读取照片…' : '开 始';
+            start.textContent = start.disabled ? '正在读取照片…' : '点亮圣诞树';
             start.style.opacity = start.disabled ? '0.65' : '';
         }
 
@@ -1969,8 +1993,9 @@ h1 { word-break: break-word; }
         function addPhotoParticle(src, aspect) {
             const tex = new THREE.TextureLoader().load(src);
             tex.colorSpace = THREE.SRGBColorSpace;
-            const baseH = 1.25;
-            const baseW = baseH * Math.min(aspect, 2.2);
+            const ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
+            const baseH = 1.25 * Math.min(1, 2.2 / ratio);
+            const baseW = baseH * ratio;
             const frameGeo = new THREE.BoxGeometry(baseW + 0.16, baseH + 0.16, 0.05);
             const frameMat = new THREE.MeshStandardMaterial({
                 color: 0xcfe2ff, metalness: 1.0, roughness: 0.18, envMapIntensity: 2.2,
@@ -2005,7 +2030,7 @@ h1 { word-break: break-word; }
             cancelPhotoAnimation();
             if(!img)return;
             const resting='translate(-50%,-50%)';
-            const smaller=resting+' scale(.97)';
+            const smaller=resting+' scale(.985)';
             if(reducedSceneMotion()||typeof img.animate!=='function'){
                 if(!show)img.style.display='none';
                 return;
@@ -2013,7 +2038,7 @@ h1 { word-break: break-word; }
             try{
                 const frames=show?[{opacity:0.25,transform:smaller},{opacity:1,transform:resting}]
                     :[{opacity:1,transform:resting},{opacity:0,transform:smaller}];
-                const anim=img.animate(frames,{duration:show?240:180,easing:show?'cubic-bezier(.16,1,.3,1)':'ease-in',fill:'both'});
+                const anim=img.animate(frames,{duration:show?300:160,easing:show?'cubic-bezier(.16,1,.3,1)':'ease-in',fill:'both'});
                 focusHDAnimation=anim;
                 anim.onfinish=()=>{
                     if(focusHDAnimation!==anim)return;
@@ -2031,6 +2056,12 @@ h1 { word-break: break-word; }
             if(immediate||!wasShown){cancelPhotoAnimation();focusHDImage.style.display='none';}
             else animateFocusPhoto(false);
         }
+        function fitGalleryPhoto(w,h,nw,nh){
+            const mobile=w<=640;
+            const aspect=nw/nh;
+            const width=Math.min(w*(mobile?.92:.86),h*(mobile?.76:.78)*aspect);
+            return {width,height:width/aspect};
+        }
         function updatePhotoHD(dt) {
             const target=STATE.mode==='FOCUS' ? STATE.focusTarget : null;
             if (!target || !target.userData.focusImageSrc) {
@@ -2044,7 +2075,7 @@ h1 { word-break: break-word; }
                     const img=document.createElement('img');
                     img.id='focus-hd-photo';img.alt='';img.draggable=false;
                     img.setAttribute('aria-hidden','true');
-                    img.style.cssText='position:fixed;z-index:60;left:50%;top:52%;transform:translate(-50%,-50%);display:none;pointer-events:none;object-fit:contain;box-sizing:content-box;image-rendering:auto;background:#101827;border:2px solid rgba(210,228,255,.88);border-radius:4px;box-shadow:0 0 0 1px rgba(139,182,255,.24),0 0 18px rgba(112,166,245,.17),0 9px 28px rgba(0,0,0,.35);';
+                    img.style.cssText='position:fixed;z-index:60;left:50%;top:50%;transform:translate(-50%,-50%);display:none;pointer-events:none;object-fit:contain;box-sizing:content-box;image-rendering:auto;background:#101827;border:1px solid rgba(210,228,255,.88);border-radius:4px;box-shadow:0 0 0 1px rgba(139,182,255,.24),0 0 18px rgba(112,166,245,.17),0 9px 28px rgba(0,0,0,.35);';
                     document.body.appendChild(img);
                     focusHDImage=img;
                 }
@@ -2057,9 +2088,8 @@ h1 { word-break: break-word; }
             if (!img.complete || !img.naturalWidth || !img.naturalHeight || performance.now()-focusHDStarted<200) return;
             const w=window.innerWidth,h=window.innerHeight;
             if(w!==focusHDWidth||h!==focusHDHeight){
-                const aspect=img.naturalWidth/img.naturalHeight;
-                const width=Math.min(w*.88,h*.72*aspect);
-                img.style.width=width+'px';img.style.height=(width/aspect)+'px';
+                const fitted=fitGalleryPhoto(w,h,img.naturalWidth,img.naturalHeight);
+                img.style.width=fitted.width+'px';img.style.height=fitted.height+'px';
                 focusHDWidth=w;focusHDHeight=h;
             }
             if(!focusHDShown){
@@ -2332,6 +2362,8 @@ h1 { word-break: break-word; }
             updateCameraSetup();
             if (!diagVisible) { el.style.display = 'none'; return; }
             el.style.display = 'block';
+            const summaryText=DIAG.err || DIAG.retry ? '手势异常 · 查看详情' : '设备与性能 · 详情';
+            if(diagSummary.textContent!==summaryText)diagSummary.textContent=summaryText;
             // No-hand is not necessarily an error. Offer model-only recovery when a
             // live video has had no hand result for a while, without restarting camera.
             const now = performance.now();
@@ -2345,7 +2377,7 @@ h1 { word-break: break-word; }
             playHand.style.display = canManualPlay ? 'block' : 'none';
             retryHand.textContent = handRetryReload ? '重新进入（CPU 模式）' : (cameraNeedsReconnect || !globalStream || !globalStream.getVideoTracks().some(t => t.readyState === 'live') ? '重新连接摄像头' : '重试手势识别');
             diagText.textContent =
-                '版本　　　motion20\n' +
+                '版本　　　gallery21\n' +
                 '摄像头　　' + (isCameraReady ? (video && video.readyState >= 2 && video.videoWidth && !video.paused ? '画面已就绪' : '已授权 / 等待画面') : '未连接') + '\n' +
                 '识别模型　' + DIAG.model + '\n' +
                 '视频帧　　' + (video && video.readyState >= 2 && !video.paused ? video.videoWidth + '×' + video.videoHeight : '等待画面') + '\n' +
@@ -2380,7 +2412,7 @@ h1 { word-break: break-word; }
         document.addEventListener('keydown', function (e) {
             if (!e.key) return;
             const k = e.key.toLowerCase();
-            if (k === 'd') { diagVisible = !diagVisible; updateDiag(); }
+            if (k === 'd') { diagVisible=true; if(immersiveHidden){immersiveAutoDone=true;setImmersiveHidden(false);diagDetails.open=true;}else diagDetails.open=!diagDetails.open; updateDiag(); }
             // Q 键：手动降一档画质并锁定自动调节；Shift+Q 升一档
             if (k === 'q' && window.__QUALITY__) {
                 const next = window.__QUALITY__.cycle(e.shiftKey ? -1 : 1);
@@ -2399,7 +2431,7 @@ h1 { word-break: break-word; }
         function cameraHasFrame() { return !!(video && video.readyState >= 2 && video.videoWidth > 0 && !video.paused); }
         function updateCameraSetup() {
             if (!cameraSetupCheck) return;
-            cameraSetupCheck.hidden = !globalStream && !cameraNeedsReconnect;
+            cameraSetupCheck.hidden = (!globalStream && !cameraNeedsReconnect) || (cameraHasFrame() && !cameraNeedsReconnect && !cameraReconnectBusy);
             cameraSetupStatus.textContent = cameraHasFrame() ? '画面已就绪 · 可直接开始' : cameraReconnectBusy ? '正在重新连接，请观察右下角预览' : '若右下角没有画面，请点击手动启动；也可先使用触屏体验。';
             cameraSetupPlay.disabled = !globalStream || cameraReconnectBusy;
             cameraSetupReconnect.disabled = cameraReconnectBusy;
@@ -2446,7 +2478,11 @@ h1 { word-break: break-word; }
         playHand.textContent = '手动启动摄像头画面';
         playHand.addEventListener('click', event => { event.stopPropagation(); manualCameraPlay(); });
         const diagPanel = document.getElementById('diag');
-        diagPanel.append(diagText, retryHand, playHand);
+        const diagDetails=document.createElement('details');
+        const diagSummary=document.createElement('summary');
+        diagSummary.textContent='设备与性能 · 详情';
+        diagDetails.append(diagSummary,diagText);
+        diagPanel.append(diagDetails, retryHand, playHand);
         cameraSetupPlay.addEventListener('click', manualCameraPlay);
         cameraSetupReconnect.addEventListener('click', reconnectCamera);
         async function manualCameraPlay() {
@@ -2991,7 +3027,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=motion20">← 换个版本</a>
+    <a id="back-menu" href="./?v=gallery21">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
