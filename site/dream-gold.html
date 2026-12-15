@@ -164,6 +164,19 @@ h1 { word-break: break-word; }
             visibility:hidden !important; pointer-events:none !important;
         }
     </style>
+    <style>
+        #canvas-container::before,#canvas-container::after{content:'';position:absolute;inset:0;pointer-events:none;opacity:0;z-index:2}
+        #canvas-container::before{background:#040811}
+        body.scene-intro #canvas-container::before{animation:scene-intro-veil 2.65s ease-out both}
+        body.scene-intro #main-title{animation:scene-intro-title 2.8s ease-out both}
+        @keyframes scene-intro-veil{0%{opacity:1}20%{opacity:.68}100%{opacity:0}}
+        @keyframes scene-intro-title{0%,32%{opacity:0;transform:translateY(7px)}100%{opacity:.95;transform:translateY(0)}}
+        #canvas-container::after{background:rgba(2,6,14,.25);transition:opacity .32s ease}
+        body.photo-polish-focus #canvas-container::after{opacity:1}
+        #scene-intro-skip{position:fixed;z-index:82;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);padding:8px 15px;border-radius:999px;border:1px solid #d9c49c55;background:#0c1421dc;color:#edddbb;font:12px/1.4 system-ui;cursor:pointer}
+        #scene-intro-skip[hidden]{display:none!important}
+        @media(prefers-reduced-motion:reduce){body.scene-intro #canvas-container::before,body.scene-intro #main-title{animation:none}#canvas-container::after{transition:none}}
+    </style>
 </head>
 <body>
     <script>
@@ -572,7 +585,7 @@ h1 { word-break: break-word; }
             window.exportTreeGift();
         });
     </script>
-    <script src="./gift-viewer.js?v=desktop18"></script>
+    <script src="./gift-viewer.js?v=polish19"></script>
     <script type="module">
         import * as THREE from './vendor/three/core/three.module.js';
         import { EffectComposer } from './vendor/three/addons/postprocessing/EffectComposer.js';
@@ -887,6 +900,41 @@ h1 { word-break: break-word; }
             photos.forEach(photoData => { addPhotoParticle(photoData.src, photoData.aspect); });
         };
 
+        // Intro uses the existing tree morph and CSS fades, not new particles or passes.
+        let sceneIntroActive=false, sceneIntroStarted=0, sceneIntroOnce=false;
+        function reducedSceneMotion(){
+            return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        }
+        function finishSceneIntro(snap=false){
+            if(!sceneIntroActive)return;
+            sceneIntroActive=false;
+            document.body.classList.remove('scene-intro');
+            const skip=document.getElementById('scene-intro-skip');
+            if(skip)skip.hidden=true;
+            if(snap && STATE.mode==='TREE')TREE_UNIFORMS.uMorph.value=0;
+        }
+        function beginSceneIntro(){
+            if(sceneIntroOnce)return;
+            sceneIntroOnce=true;
+            if(STATE.mode!=='TREE'||reducedSceneMotion())return;
+            sceneIntroActive=true;sceneIntroStarted=performance.now();
+            TREE_UNIFORMS.uMorph.value=1;
+            document.body.classList.add('scene-intro');
+            let skip=document.getElementById('scene-intro-skip');
+            if(!skip){
+                skip=document.createElement('button');skip.type='button';skip.id='scene-intro-skip';
+                skip.textContent='跳过开场';
+                skip.addEventListener('click',()=>finishSceneIntro(true));
+                document.body.appendChild(skip);
+            }
+            skip.hidden=false;
+        }
+        function updateSceneIntro(now){
+            if(!sceneIntroActive)return;
+            if(STATE.mode!=='TREE')finishSceneIntro(false);
+            else if(now-sceneIntroStarted>=2800)finishSceneIntro(true);
+        }
+
         let sceneActive = false;
         window.resumeTreeScene = function () {
             if (sceneActive || !renderer || !PERF || window.__threeFailed) return;
@@ -897,6 +945,7 @@ h1 { word-break: break-word; }
             resizeScene();
             PERF.start();
             clock.start();
+            beginSceneIntro();
             requestAnimationFrame(animate);
             if (video) { cameraWaitSince = performance.now(); ensureCameraPlaying(); startPredict(); }
             else if (!isCameraReady && !new URLSearchParams(location.search).has('demo')) { DIAG.retry = true; updateDiag(); }
@@ -1858,11 +1907,40 @@ h1 { word-break: break-word; }
         // A single native image layer presents the original photo at display resolution.
         // Keep the 3D approach animation; only replace the photo after it reaches the foreground.
         let focusHDImage=null, focusHDTarget=null, focusHDShown=false, focusHDStarted=0, focusBloomUntil=0;
-        let focusHDWidth=0, focusHDHeight=0, focusHDPreviousVisibility=true;
-        function clearPhotoHD() {
+        let focusHDWidth=0, focusHDHeight=0, focusHDPreviousVisibility=true, focusHDAnimation=null;
+        function cancelPhotoAnimation(){
+            if(focusHDAnimation){focusHDAnimation.cancel();focusHDAnimation=null;}
+        }
+        function animateFocusPhoto(show){
+            const img=focusHDImage;
+            cancelPhotoAnimation();
+            if(!img)return;
+            const resting='translate(-50%,-50%)';
+            const smaller=resting+' scale(.97)';
+            if(reducedSceneMotion()||typeof img.animate!=='function'){
+                if(!show)img.style.display='none';
+                return;
+            }
+            try{
+                const frames=show?[{opacity:0.25,transform:smaller},{opacity:1,transform:resting}]
+                    :[{opacity:1,transform:resting},{opacity:0,transform:smaller}];
+                const anim=img.animate(frames,{duration:show?240:180,easing:show?'cubic-bezier(.16,1,.3,1)':'ease-in',fill:'both'});
+                focusHDAnimation=anim;
+                anim.onfinish=()=>{
+                    if(focusHDAnimation!==anim)return;
+                    if(!show&&!focusHDShown)img.style.display='none';
+                    focusHDAnimation=null;anim.cancel();
+                };
+            }catch(_){if(!show)img.style.display='none';}
+        }
+        function clearPhotoHD(immediate=false) {
             if (focusHDTarget && focusHDShown) focusHDTarget.visible=focusHDPreviousVisibility;
-            if (focusHDImage && focusHDShown) focusHDImage.style.display='none';
+            const wasShown=focusHDShown;
             focusHDTarget=null;focusHDShown=false;focusHDStarted=0;
+            document.body.classList.remove('photo-polish-focus');
+            if(!focusHDImage)return;
+            if(immediate||!wasShown){cancelPhotoAnimation();focusHDImage.style.display='none';}
+            else animateFocusPhoto(false);
         }
         function updatePhotoHD(dt) {
             const target=STATE.mode==='FOCUS' ? STATE.focusTarget : null;
@@ -1871,13 +1949,13 @@ h1 { word-break: break-word; }
                 return;
             }
             if (target!==focusHDTarget) {
-                clearPhotoHD();
+                clearPhotoHD(true);
                 focusHDTarget=target;focusHDStarted=performance.now();
                 if (!focusHDImage) {
                     const img=document.createElement('img');
                     img.id='focus-hd-photo';img.alt='';img.draggable=false;
                     img.setAttribute('aria-hidden','true');
-                    img.style.cssText='position:fixed;z-index:60;left:50%;top:52%;transform:translate(-50%,-50%);display:none;pointer-events:none;object-fit:contain;box-sizing:content-box;image-rendering:auto;background:#101827;border:3px solid rgba(218,228,244,.85);border-radius:3px;box-shadow:0 6px 20px rgba(0,0,0,.30);';
+                    img.style.cssText='position:fixed;z-index:60;left:50%;top:52%;transform:translate(-50%,-50%);display:none;pointer-events:none;object-fit:contain;box-sizing:content-box;image-rendering:auto;background:#101827;border:2px solid rgba(242,218,169,.88);border-radius:4px;box-shadow:0 0 0 1px rgba(241,194,111,.25),0 0 18px rgba(230,181,103,.15),0 9px 28px rgba(0,0,0,.35);';
                     document.body.appendChild(img);
                     focusHDImage=img;
                 }
@@ -1886,7 +1964,7 @@ h1 { word-break: break-word; }
                 focusHDWidth=0;focusHDHeight=0;
             }
             const img=focusHDImage;
-            // On failed or unfinished decode, keep the original 3D photo visible.
+            // If native image decoding fails, the existing 3D photo is retained.
             if (!img.complete || !img.naturalWidth || !img.naturalHeight || performance.now()-focusHDStarted<200) return;
             const w=window.innerWidth,h=window.innerHeight;
             if(w!==focusHDWidth||h!==focusHDHeight){
@@ -1898,8 +1976,10 @@ h1 { word-break: break-word; }
             if(!focusHDShown){
                 focusHDPreviousVisibility=target.visible;
                 img.style.display='block';
-                target.visible=false; // Avoid drawing a duplicate behind the native photo.
+                target.visible=false;
                 focusHDShown=true;
+                document.body.classList.add('photo-polish-focus');
+                animateFocusPhoto(true);
             }
         }
 
@@ -1994,6 +2074,7 @@ h1 { word-break: break-word; }
         // ---------- 状态机 ----------
         function changeState(newState) {
             if (STATE.mode === newState) return;
+            finishSceneIntro(false);
             if (newState === 'SCATTER') STATE.hasExpandedOnce = true;
             if (newState === 'TREE' && STATE.mode === 'SCATTER' && STATE.hasExpandedOnce) {
                 triggerChapter3Fireworks();
@@ -2042,7 +2123,7 @@ h1 { word-break: break-word; }
             return true;
         }
         function updateImmersive(now) {
-            if(window.__GIFT__ || document.hidden || !sceneActive)return;
+            if(window.__GIFT__ || document.hidden || !sceneActive || sceneIntroActive)return;
             if(now-immersiveLastCheck<250)return;
             immersiveLastCheck=now;
             if(!immersiveHealthy(now)) {
@@ -2100,6 +2181,7 @@ h1 { word-break: break-word; }
                         while (obj.parent && obj.parent !== mainGroup) obj = obj.parent;
                         const p = particleSystem.find(p => p.mesh === obj);
                         if (p) {
+                            finishSceneIntro(false);
                             STATE.mode = 'FOCUS';
                             STATE.focusByHand = false;
                             STATE.focusTarget = p.mesh;
@@ -2174,7 +2256,7 @@ h1 { word-break: break-word; }
             playHand.style.display = canManualPlay ? 'block' : 'none';
             retryHand.textContent = handRetryReload ? '重新进入（CPU 模式）' : (cameraNeedsReconnect || !globalStream || !globalStream.getVideoTracks().some(t => t.readyState === 'live') ? '重新连接摄像头' : '重试手势识别');
             diagText.textContent =
-                '版本　　　desktop18\n' +
+                '版本　　　polish19\n' +
                 '摄像头　　' + (isCameraReady ? (video && video.readyState >= 2 && video.videoWidth && !video.paused ? '画面已就绪' : '已授权 / 等待画面') : '未连接') + '\n' +
                 '识别模型　' + DIAG.model + '\n' +
                 '视频帧　　' + (video && video.readyState >= 2 && !video.paused ? video.videoWidth + '×' + video.videoHeight : '等待画面') + '\n' +
@@ -2653,6 +2735,7 @@ h1 { word-break: break-word; }
                                     if (act === 'FOCUS') {
                                         const photos = particleSystem.filter(p => p.type === 'PHOTO');
                                         if (photos.length > 0) {
+                                            finishSceneIntro(false);
                                             STATE.mode = 'FOCUS';
                                             STATE.focusByHand = true;
                                             focusReady = false;
@@ -2704,7 +2787,7 @@ h1 { word-break: break-word; }
         // ---------- 主循环 ----------
         function animate(frameNow) {
             requestAnimationFrame(animate);
-            if(!document.hidden)updateImmersive(performance.now());
+            if(!document.hidden){const now=performance.now();updateSceneIntro(now);updateImmersive(now);}
             if (document.hidden || cameraReconnectBusy) { desktopNextFrame=0; return; }
             if(!IS_MOBILE && !desktopFrameDue(frameNow))return;
             const dt = Math.min(clock.getDelta(), 0.05);
@@ -2800,7 +2883,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=desktop18">← 换个版本</a>
+    <a id="back-menu" href="./?v=polish19">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
