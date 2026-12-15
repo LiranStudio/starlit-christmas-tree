@@ -240,6 +240,13 @@
         .card, .card::after, .go, .about-links a { transition:none; }
         .card:hover, .card:focus-visible { transform:none; }
     }
+    .about, .help-fold{max-width:640px;margin:0 auto 10px;padding:0 14px;border-radius:10px;border:1px solid #ffffff13;background:#ffffff03;text-align:left}
+    .about>summary,.help-fold>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;letter-spacing:1px;font:13px/1.5 system-ui,sans-serif;color:#b9b0a0;margin:0}
+    .about>summary::after,.help-fold>summary::after{content:'＋';color:#a68f69}
+    .about[open]>summary::after,.help-fold[open]>summary::after{content:'−'}
+    .about[open],.help-fold[open]{padding-bottom:14px}
+    .help-fold p{margin:0;font-size:12px;line-height:1.9}
+    main{margin-bottom:3vh}
 </style>
 </head>
 <body>
@@ -331,12 +338,17 @@
          intro 留空时会显示一句灰色占位提示；填上内容后自动替换。
          links 数组里每一项是一个链接，留空数组则不显示链接行。
          ============================================================ -->
-    <section class="about" id="about" hidden>
-        <div class="about-label" id="about-label">关于</div>
+    <details class="about" id="about" hidden>
+        <summary class="about-label" id="about-label">关于项目 · LiranStudio</summary>
         <p class="about-text" id="about-text"></p>
         <details class="release-log">
             <summary>更新日志 · 从初版到现在</summary>
             <p class="release-note">按功能阶段归纳，日期为北京时间。以下区分原始项目、上游贡献及 LiranStudio 分支的新增内容；完整细节以 GitHub 提交记录为准。</p>
+            <article class="release-item">
+                <h3>照片精修 · 极简体验</h3>
+                <div class="release-date">2026.12.15 · gallery21</div>
+                <ul><li>高清照片自适应放大、居中展示，采用柔和暗角与更细边框；三维宽幅照片保留原始比例，保留读取失败回退。</li><li>首页折叠项目介绍及玩法；设置页收纳次要导入方式、进阶选项与音乐来源。诊断默认折叠，故障恢复按钮仍可用。</li></ul>
+            </article>
             <article class="release-item">
                 <h3>镜头精修 · 自然运镜</h3>
                 <div class="release-date">2026.12.15 · motion20</div>
@@ -542,13 +554,14 @@
             </article>
         </details>
         <div class="about-links" id="about-links"></div>
-    </section>
+    </details>
 
-    <p class="foot">
-        手势：握拳聚成树 · 张手散作星尘 · 移动手掌转视角 · 捏合抓一张照片<br>
+    <details class="foot help-fold">
+        <summary>玩法与快捷键</summary>
+        <p>手势：握拳聚成树 · 张手散作星尘 · 移动手掌转视角 · 捏合抓一张照片<br>
         没有摄像头会自动降级为鼠标点击 · <code>H</code> 隐藏界面 · <code>D</code> 显示诊断面板<br>
-        左上角选择画面质量 · 自动模式会按设备性能调整 · <code>Q</code> 降一档 · <code>Shift+Q</code> 升一档
-    </p>
+        左上角选择画面质量 · 自动模式会按设备性能调整 · <code>Q</code> 降一档 · <code>Shift+Q</code> 升一档</p>
+    </details>
 </div>
 
 <script>
@@ -717,7 +730,7 @@ qualitySelect.value = qualityOptions.includes(initialQuality) ? initialQuality :
 function sceneUrl(file, palette) {
     const url = new URL(file, location.href);
     url.searchParams.set('q', currentQuality());
-    url.searchParams.set('v', 'motion20');
+    url.searchParams.set('v', 'gallery21');
     if (palette) {
         url.searchParams.set('custom','1');
         Object.entries(palette).forEach(([key,value]) => url.searchParams.set(key,value));
