@@ -2256,7 +2256,7 @@ h1 { word-break: break-word; }
             playHand.style.display = canManualPlay ? 'block' : 'none';
             retryHand.textContent = handRetryReload ? '重新进入（CPU 模式）' : (cameraNeedsReconnect || !globalStream || !globalStream.getVideoTracks().some(t => t.readyState === 'live') ? '重新连接摄像头' : '重试手势识别');
             diagText.textContent =
-                '版本　　　polish19\n' +
+                '版本　　　motion20\n' +
                 '摄像头　　' + (isCameraReady ? (video && video.readyState >= 2 && video.videoWidth && !video.paused ? '画面已就绪' : '已授权 / 等待画面') : '未连接') + '\n' +
                 '识别模型　' + DIAG.model + '\n' +
                 '视频帧　　' + (video && video.readyState >= 2 && !video.paused ? video.videoWidth + '×' + video.videoHeight : '等待画面') + '\n' +
@@ -2785,6 +2785,35 @@ h1 { word-break: break-word; }
         }
 
         // ---------- 主循环 ----------
+        // Frame-rate-independent orbit. Keep hand navigation responsive while
+        // avoiding a full revolution when the automatic orbit crosses ±PI.
+        const orbitMotion = { speed:0, breath:1 };
+        const orbitMotionPreference = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+        function stepOrbit(rotation, motion, mode, hand, dt, reduced) {
+            const damp = (rate) => 1-Math.exp(-rate*dt);
+            const follow = mode==='SCATTER' && hand.detected && Number.isFinite(hand.x) && Number.isFinite(hand.y);
+            const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v));
+            if(follow) {
+                const tx=clamp(hand.y,1)*Math.PI*.25;
+                const ty=clamp(hand.x,1)*Math.PI*.9;
+                const dy=Math.atan2(Math.sin(ty-rotation.y),Math.cos(ty-rotation.y));
+                rotation.x+=clamp((tx-rotation.x)*damp(3.6),2.4*dt);
+                rotation.y+=clamp(dy*damp(3.6),2.4*dt);
+                motion.speed=0;
+            } else {
+                const targetSpeed=reduced || mode==='FOCUS' ? 0 : (mode==='TREE' ? .26 : .10);
+                motion.speed+= (targetSpeed-motion.speed)*damp(4);
+                if(reduced)motion.speed=0;
+                rotation.y+=motion.speed*dt;
+                // Keep the scattered background still while reading a photo.
+                if(mode!=='FOCUS')rotation.x*=Math.exp(-3.08*dt);
+            }
+            rotation.y=Math.atan2(Math.sin(rotation.y),Math.cos(rotation.y));
+            const breathTarget=reduced ? 0 : (mode==='FOCUS' ? .12 : 1);
+            motion.breath+= (breathTarget-motion.breath)*damp(5);
+            if(reduced)motion.breath=0;
+        }
+
         function animate(frameNow) {
             requestAnimationFrame(animate);
             if(!document.hidden){const now=performance.now();updateSceneIntro(now);updateImmersive(now);}
@@ -2828,28 +2857,18 @@ h1 { word-break: break-word; }
                 const vel = snowSystem.geometry.userData.vel;
                 for (let i = 0; i < snowCountActive; i++) {
                     pos[i*3+1] += vel[i*3+1] * dt * 4.2;
-                    pos[i*3] += Math.sin(t * 0.5 + i) * 0.014;
+                    pos[i*3] += Math.sin(t * 0.5 + i) * 0.014 * dt * 60;
                     if (pos[i*3+1] < -22) pos[i*3+1] = 42;
                 }
                 snowSystem.geometry.attributes.position.needsUpdate = true;
             }
 
-            // 视角
-            if (STATE.mode === 'SCATTER' && STATE.hand.detected) {
-                const tx = STATE.hand.y * Math.PI * 0.25;
-                const ty = STATE.hand.x * Math.PI * 0.9;
-                STATE.rotation.x += (tx - STATE.rotation.x) * 3 * dt;
-                STATE.rotation.y += (ty - STATE.rotation.y) * 3 * dt;
-            } else {
-                STATE.rotation.y += (STATE.mode === 'TREE' ? 0.26 : 0.10) * dt;
-                STATE.rotation.x *= 0.95;
-            }
+            // 运镜：短弧跟手、平滑恢复自动旋转、照片阅读时收住镜头。
+            stepOrbit(STATE.rotation, orbitMotion, STATE.mode, STATE.hand, dt, !!orbitMotionPreference?.matches);
             mainGroup.rotation.x = STATE.rotation.x;
             mainGroup.rotation.y = STATE.rotation.y;
-
-            // 相机极轻的呼吸，制造"镜头活着"的梦幻感
-            camera.position.x = Math.sin(t * 0.17) * (0.7-0.28*cinematic);
-            camera.position.y = 2 + Math.sin(t * 0.23) * (0.38-0.14*cinematic);
+            camera.position.x = Math.sin(t * 0.17) * (0.7 - 0.28 * cinematic) * orbitMotion.breath;
+            camera.position.y = 2 + Math.sin(t * 0.23) * (0.38 - 0.14 * cinematic) * orbitMotion.breath;
 
             // 星星呼吸（散开时一起化掉，否则会剩一颗星悬在空中很出戏）
             if (starSprite) {
@@ -2883,7 +2902,7 @@ h1 { word-break: break-word; }
         }
     </script>
 <!-- 统一入口：返回版本选择 + H 键沉浸模式 -->
-    <a id="back-menu" href="./?v=polish19">← 换个版本</a>
+    <a id="back-menu" href="./?v=motion20">← 换个版本</a>
     <style>
         #back-menu {
             position: fixed; left: 16px; bottom: 14px; z-index: 210;
